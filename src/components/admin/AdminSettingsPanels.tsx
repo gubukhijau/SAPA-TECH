@@ -353,15 +353,13 @@ export function AdsSettingsPanel({
         updatedAt: serverTimestamp(),
       });
 
-      // Sinkronkan pratinjau /ads.txt secara terpisah agar tidak menggagalkan penyimpanan Firestore
+      // Sinkronkan pratinjau /ads.txt (termasuk saat dikosongkan agar langsung terhapus)
       try {
-        if (sanitizedFields.adsTxtContent) {
-          await fetch('/api/seo/ads-txt-preview', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: sanitizedFields.adsTxtContent }),
-          });
-        }
+        await fetch('/api/seo/ads-txt-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: sanitizedFields.adsTxtContent }),
+        });
       } catch (previewErr) {
         console.warn('Gagal menyinkronkan pratinjau /ads.txt:', previewErr);
       }
@@ -557,11 +555,25 @@ export function AdsSettingsPanel({
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
             <label className="block text-xs font-extrabold">Konten ads.txt (disajikan di /ads.txt)</label>
-            <span className="text-[11px] font-mono text-[#52525B]">{(form.adsTxtContent || '').length}/2000</span>
+            <div className="flex items-center gap-2">
+              {(form.adsTxtContent || '').trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, adsTxtContent: '' })}
+                  className="text-[11px] font-bold text-[#F46024] hover:underline"
+                >
+                  Kosongkan
+                </button>
+              )}
+              <span className="text-[11px] font-mono text-[#52525B]">{(form.adsTxtContent || '').length}/2000</span>
+            </div>
           </div>
-          <textarea maxLength={2000} rows={3} value={form.adsTxtContent || ''} onChange={(e) => setForm({ ...form, adsTxtContent: e.target.value })} className="w-full px-3 py-2 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
+          <textarea maxLength={2000} rows={3} value={form.adsTxtContent || ''} onChange={(e) => setForm({ ...form, adsTxtContent: e.target.value })} placeholder="Kosongkan lalu simpan untuk menghapus /ads.txt" className="w-full px-3 py-2 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
+          <p className="text-[11px] font-medium text-[#52525B] mt-1">
+            Jika kolom ini dikosongkan lalu disimpan, halaman <span className="font-mono">/ads.txt</span> otomatis ikut terhapus (404).
+          </p>
         </div>
 
         <button type="submit" disabled={saving} className="nb-btn px-5 py-2.5 text-xs font-bold bg-[#27B0DF] text-[#14141A] disabled:opacity-60">

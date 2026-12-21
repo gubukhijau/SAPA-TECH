@@ -42,8 +42,8 @@ function rateLimit(bucket: string, maxRequests: number, windowMs: number) {
   };
 }
 
-// Configurable in-memory ads.txt mirror (never invents a fake Google publisher ID)
-let configuredAdsTxt = '# SAPA TECH ads.txt\n# Atur ID penayang Google AdSense terverifikasi Anda di Admin > AdSense.\n';
+// Mirror in-memory ads.txt (kosong jika belum diatur atau dihapus oleh admin)
+let configuredAdsTxt = '';
 
 async function loadLiveAdsTxt(): Promise<string> {
   try {
@@ -61,27 +61,10 @@ async function loadLiveAdsTxt(): Promise<string> {
           const data = (await resp.json()) as {
             fields?: Record<string, { stringValue?: string }>;
           };
-          const fields = data?.fields;
-          const custom = fields?.adsTxtContent?.stringValue?.trim() || '';
-          const hasDirective = custom
-            .split('\n')
-            .some((line) => line.trim() && !line.trim().startsWith('#'));
-          if (hasDirective) return `${custom}\n`;
-
-          const candidate =
-            fields?.adClientId?.stringValue ||
-            fields?.publisherId?.stringValue ||
-            fields?.slotHomepage?.stringValue ||
-            fields?.slotArticleTop?.stringValue ||
-            fields?.slotArticleMiddle?.stringValue ||
-            fields?.slotArticleBottom?.stringValue ||
-            fields?.slotSidebar?.stringValue ||
-            '';
-          const pubMatch = candidate.match(/pub-(\d{10,20})/i);
-          if (pubMatch) {
-            return `google.com, pub-${pubMatch[1]}, DIRECT, f08c47fec0942fa0\n`;
-          }
-          if (custom) return `${custom}\n`;
+          return data?.fields?.adsTxtContent?.stringValue?.trim() || '';
+        }
+        if (resp.status === 404) {
+          return '';
         }
       }
     }
@@ -172,10 +155,14 @@ async function startServer() {
     );
   });
 
-  // SEO: ads.txt (sinkron langsung dari Firestore adsSettings/config)
+  // SEO: ads.txt (sinkron langsung dari Firestore adsSettings/config; 404 jika kosong/dihapus)
   app.get('/ads.txt', async (_req, res) => {
     const content = await loadLiveAdsTxt();
-    res.type('text/plain; charset=utf-8').send(content);
+    res.setHeader('Cache-Control', content ? 'public, max-age=60' : 'no-store');
+    if (!content) {
+      return res.status(404).type('text/plain; charset=utf-8').send('');
+    }
+    return res.type('text/plain; charset=utf-8').send(`${content}\n`);
   });
 
   // SEO: sitemap.xml
@@ -260,14 +247,17 @@ async function startServer() {
     });
   });
 
-  // Keep local dev ads.txt preview synced safely (no unverified external writes)
+  // Keep local dev ads.txt preview synced safely (kosong berarti hapus /ads.txt)
   app.post('/api/seo/ads-txt-preview', rateLimit('ads-txt', 10, 60_000), (req, res) => {
-    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
-    if (!content || content.length > 2000) {
+    if (typeof req.body?.content !== 'string') {
       return res.status(400).json({ error: 'Konten ads.txt tidak valid.' });
     }
+    const content = req.body.content.trim();
+    if (content.length > 2000) {
+      return res.status(400).json({ error: 'Konten ads.txt maksimal 2.000 karakter.' });
+    }
     configuredAdsTxt = content;
-    return res.json({ ok: true });
+    return res.json({ ok: true, cleared: !content });
   });
 
   if (!IS_PROD) {

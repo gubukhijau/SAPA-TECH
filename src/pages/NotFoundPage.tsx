@@ -91,11 +91,11 @@ export function NotFoundPage() {
             </div>
 
             <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-              Halaman Tidak Ditemukan
+              Page can’t be found
             </h1>
 
             <p className="mt-3 text-sm sm:text-base text-white/90 font-medium max-w-lg leading-relaxed">
-              Maaf, halaman yang Anda tuju tidak tersedia, sudah dihapus, atau alamat URL-nya keliru.
+              Halaman yang Anda tuju tidak ditemukan, sudah dihapus, atau alamat URL-nya keliru.
             </p>
 
             <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 bg-[#FFFDF8] text-[#14141A] border-2 border-[#14141A] rounded-lg shadow-[3px_3px_0_#14141A] max-w-full">
@@ -138,7 +138,7 @@ export function NotFoundPage() {
                 className="nb-btn inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold bg-[#F7CE38] text-[#14141A]"
               >
                 <Home className="w-4 h-4" />
-                Kembali ke Beranda
+                Back to Home
               </Link>
               <button
                 type="button"

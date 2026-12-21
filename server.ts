@@ -156,10 +156,17 @@ async function startServer() {
   });
 
   // SEO: ads.txt (sinkron langsung dari Firestore adsSettings/config; 404 jika kosong/dihapus)
-  app.get('/ads.txt', async (_req, res) => {
+  app.get('/ads.txt', async (req, res) => {
     const content = await loadLiveAdsTxt();
     res.setHeader('Cache-Control', content ? 'public, max-age=60' : 'no-store');
     if (!content) {
+      const accept = String(req.headers.accept || '');
+      const distNotFound = path.resolve(__dirname, 'dist', '404.html');
+      const publicNotFound = path.resolve(__dirname, 'public', '404.html');
+      const notFoundHtml = fs.existsSync(distNotFound) ? distNotFound : publicNotFound;
+      if (accept.includes('text/html') && fs.existsSync(notFoundHtml)) {
+        return res.status(404).type('text/html; charset=utf-8').sendFile(notFoundHtml);
+      }
       return res.status(404).type('text/plain; charset=utf-8').send('');
     }
     return res.type('text/plain; charset=utf-8').send(`${content}\n`);

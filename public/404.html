@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>404 – Page Can’t Be Found | SAPA TECH</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #F5F0E6;
+        color: #14141A;
+        font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .wrap {
+        width: 100%;
+        max-width: 720px;
+      }
+      .panel {
+        background: #4356D6;
+        color: #FFFFFF;
+        border: 2.5px solid #14141A;
+        border-radius: 20px;
+        box-shadow: 6px 6px 0 #14141A;
+        padding: 40px 28px;
+        text-align: center;
+        position: relative;
+        overflow: hidden;
+      }
+      .badge {
+        display: inline-block;
+        background: #A6EE9D;
+        color: #14141A;
+        border: 2px solid #14141A;
+        border-radius: 10px;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        box-shadow: 3px 3px 0 #14141A;
+        transform: rotate(-2deg);
+        margin-bottom: 12px;
+      }
+      .code {
+        font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+        font-size: clamp(72px, 16vw, 132px);
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.04em;
+        color: #F7CE38;
+        text-shadow: 5px 5px 0 #14141A;
+        margin: 4px 0 12px;
+      }
+      h1 {
+        font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+        font-size: clamp(24px, 5vw, 36px);
+        font-weight: 800;
+        margin: 0;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 12px auto 0;
+        max-width: 480px;
+        font-size: 15px;
+        line-height: 1.6;
+        color: rgba(255, 255, 255, 0.92);
+        font-weight: 500;
+      }
+      .url-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: 100%;
+        margin-top: 20px;
+        padding: 8px 14px;
+        background: #FFFDF8;
+        color: #14141A;
+        border: 2px solid #14141A;
+        border-radius: 10px;
+        box-shadow: 3px 3px 0 #14141A;
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 12px;
+        font-weight: 700;
+        word-break: break-all;
+      }
+      .actions {
+        margin-top: 28px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: center;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 22px;
+        border: 2px solid #14141A;
+        border-radius: 12px;
+        box-shadow: 3px 3px 0 #14141A;
+        font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+        font-size: 14px;
+        font-weight: 800;
+        text-decoration: none;
+        cursor: pointer;
+        transition: transform 120ms ease, box-shadow 120ms ease;
+      }
+      .btn:hover {
+        transform: translate(-1px, -1px);
+        box-shadow: 4px 4px 0 #14141A;
+      }
+      .btn:active {
+        transform: translate(2px, 2px);
+        box-shadow: 1px 1px 0 #14141A;
+      }
+      .btn-home {
+        background: #F7CE38;
+        color: #14141A;
+      }
+      .btn-back {
+        background: #FFFDF8;
+        color: #14141A;
+      }
+      .footer {
+        margin-top: 28px;
+        padding-top: 16px;
+        border-top: 2px dashed rgba(255, 255, 255, 0.35);
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 12px;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.85);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <section class="panel">
+        <div class="badge">HTTP Error 404</div>
+        <div class="code">404</div>
+        <h1>Page can’t be found</h1>
+        <p>
+          Maaf, halaman yang Anda cari tidak tersedia, sudah dihapus, atau alamat URL yang dibuka tidak ditemukan.
+        </p>
+        <div class="url-pill" id="requested-path">/404</div>
+        <div class="actions">
+          <a href="/" class="btn btn-home">&#8592; Back to Home</a>
+          <button type="button" class="btn btn-back" onclick="history.back()">Halaman Sebelumnya</button>
+        </div>
+        <div class="footer">SAPA TECH &middot; sapatech.cloud</div>
+      </section>
+    </main>
+    <script>
+      (function () {
+        var el = document.getElementById('requested-path');
+        if (el) el.textContent = window.location.pathname || '/404';
+      })();
+    </script>
+  </body>
+</html>

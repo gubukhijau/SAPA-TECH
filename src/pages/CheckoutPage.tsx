@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, ShieldCheck, Upload } from 'lucide-react';
+import { CheckCircle2, CreditCard, QrCode, ShieldCheck, Upload } from 'lucide-react';
 import {
   collection,
   doc,
@@ -20,6 +20,12 @@ import { useToast } from '../context/ToastContext';
 import { formatIDR, getEffectivePrice, isSafeUrl, makeId, updatePageMeta } from '../lib/utils';
 import type { Order, PaymentMethod, Product, SiteSettings } from '../types/models';
 import { SafeImage } from '../components/SafeImage';
+import {
+  CloverGreen,
+  FlowerOrange,
+  RingSticker,
+  SparkleYellow,
+} from '../components/NeoDecorations';
 
 export function CheckoutPage() {
   const { slug } = useParams();
@@ -190,30 +196,50 @@ export function CheckoutPage() {
   };
 
   if (loading || !authReady) {
-    return <div className="max-w-[960px] mx-auto px-5 py-16 text-sm text-[#71717A]">Memuat halaman pembayaran...</div>;
+    return (
+      <div className="bg-[#F5F0E6] min-h-[70vh] flex items-center justify-center px-5 py-16">
+        <div className="nb-panel bg-[#FFFDF8] px-8 py-6 text-sm font-bold text-[#14141A]">
+          Memuat halaman pembayaran...
+        </div>
+      </div>
+    );
   }
 
   if (!user) {
     return (
-      <div className="max-w-[540px] mx-auto px-5 py-20 text-center">
-        <h1 className="font-display text-2xl font-bold text-[#171923]">Masuk untuk melanjutkan pembayaran</h1>
-        <p className="mt-2 text-sm text-[#71717A]">
-          Pesanan dan lisensi unduhan terhubung secara aman ke akun terverifikasi Anda.
-        </p>
-        <Link to="/login" className="mt-6 inline-block px-6 py-3 text-sm font-medium bg-[#171923] text-white">
-          Masuk
-        </Link>
+      <div className="bg-[#F5F0E6] min-h-[70vh] flex items-center justify-center px-4 py-20">
+        <div className="nb-panel max-w-md w-full bg-[#FFFDF8] p-8 text-center space-y-3">
+          <h1 className="font-display text-2xl font-extrabold text-[#14141A]">
+            Masuk untuk melanjutkan pembayaran
+          </h1>
+          <p className="text-sm font-medium text-[#52525B]">
+            Pesanan dan lisensi unduhan terhubung secara aman ke akun terverifikasi Anda.
+          </p>
+          <Link
+            to="/login"
+            className="nb-btn mt-4 inline-block px-6 py-3 text-sm font-extrabold bg-[#F7CE38] text-[#14141A]"
+          >
+            Masuk Sekarang
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (!product || product.isFree) {
     return (
-      <div className="max-w-[540px] mx-auto px-5 py-20 text-center">
-        <h1 className="font-display text-2xl font-bold text-[#171923]">Produk tidak tersedia untuk pembayaran</h1>
-        <Link to="/store" className="mt-6 inline-block px-6 py-3 text-sm font-medium bg-[#171923] text-white">
-          Kembali ke Toko Digital
-        </Link>
+      <div className="bg-[#F5F0E6] min-h-[70vh] flex items-center justify-center px-4 py-20">
+        <div className="nb-panel max-w-md w-full bg-[#FFFDF8] p-8 text-center space-y-4">
+          <h1 className="font-display text-2xl font-extrabold text-[#14141A]">
+            Produk tidak tersedia untuk pembayaran
+          </h1>
+          <Link
+            to="/store"
+            className="nb-btn inline-block px-6 py-3 text-sm font-extrabold bg-[#27B0DF] text-[#14141A]"
+          >
+            Kembali ke Toko Digital
+          </Link>
+        </div>
       </div>
     );
   }
@@ -221,242 +247,296 @@ export function CheckoutPage() {
   const price = getEffectivePrice(product.regularPrice, product.salePrice);
 
   return (
-    <div className="max-w-[1080px] mx-auto px-5 lg:px-8 py-12 lg:py-16">
-      <h1 className="font-display text-3xl font-bold tracking-tight text-[#171923] mb-2">
-        Checkout Produk Digital
-      </h1>
-      <p className="text-sm text-[#71717A] mb-8">
-        Verifikasi manual memastikan setiap pembelian template premium terkonfirmasi dengan aman sebelum akses unduhan diaktifkan.
-      </p>
+    <div className="relative bg-[#F5F0E6] min-h-[75vh] text-[#14141A] overflow-x-clip">
+      <RingSticker
+        color="#9B7EDE"
+        className="hidden xl:block absolute top-14 left-8 w-11 h-11 -rotate-12 pointer-events-none"
+      />
+      <CloverGreen className="hidden xl:block absolute bottom-12 right-8 w-16 h-16 rotate-12 pointer-events-none opacity-85" />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-        <div className="lg:col-span-7 space-y-6">
-          {!createdOrder ? (
-            <form onSubmit={handleCreateOrder} className="border border-[#E5E7EB] bg-white p-7 space-y-5">
-              <h2 className="font-display text-lg font-semibold text-[#171923]">
-                1. Data pembeli &amp; metode pembayaran
-              </h2>
+      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 relative z-10 space-y-8">
+        <header className="nb-panel bg-[#4356D6] text-white p-6 sm:p-8 relative overflow-hidden">
+          <SparkleYellow className="hidden sm:block absolute top-5 right-20 w-8 h-8 pointer-events-none" />
+          <FlowerOrange className="hidden sm:block absolute -bottom-6 -right-6 w-20 h-20 rotate-12 pointer-events-none opacity-90" />
+          <div className="relative z-10">
+            <span className="inline-block px-2.5 py-0.5 text-[11px] font-extrabold bg-[#F7CE38] text-[#14141A] border-2 border-[#14141A] rounded-md mb-2">
+              Pembayaran Terverifikasi
+            </span>
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+              Checkout Produk Digital
+            </h1>
+            <p className="mt-2 text-sm font-medium text-white/90 max-w-2xl">
+              Verifikasi manual memastikan setiap pembelian template premium terkonfirmasi dengan aman sebelum akses unduhan diaktifkan.
+            </p>
+          </div>
+        </header>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="co-name" className="block text-xs font-medium text-[#171923] mb-1.5">Nama lengkap</label>
-                  <input
-                    id="co-name"
-                    required
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#E5E7EB] focus:outline-none focus:border-[#6366F1]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="co-phone" className="block text-xs font-medium text-[#171923] mb-1.5">WhatsApp / Telepon (opsional)</label>
-                  <input
-                    id="co-phone"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#E5E7EB] focus:outline-none focus:border-[#6366F1]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="co-email" className="block text-xs font-medium text-[#171923] mb-1.5">Email untuk struk</label>
-                <input
-                  id="co-email"
-                  type="email"
-                  required
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm border border-[#E5E7EB] focus:outline-none focus:border-[#6366F1]"
-                />
-              </div>
-
-              <div>
-                <span className="block text-xs font-medium text-[#171923] mb-2">Metode pembayaran</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setMethod('bank_transfer')}
-                    className={`p-4 text-left border transition-colors ${
-                      method === 'bank_transfer' ? 'border-[#6366F1] bg-[#F5F6FA]' : 'border-[#E5E7EB]'
-                    }`}
-                  >
-                    <p className="text-sm font-semibold text-[#171923]">Transfer Bank Manual</p>
-                    <p className="mt-1 text-xs text-[#71717A]">Transfer &amp; unggah bukti</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMethod('qris')}
-                    className={`p-4 text-left border transition-colors ${
-                      method === 'qris' ? 'border-[#6366F1] bg-[#F5F6FA]' : 'border-[#E5E7EB]'
-                    }`}
-                  >
-                    <p className="text-sm font-semibold text-[#171923]">QRIS Manual</p>
-                    <p className="mt-1 text-xs text-[#71717A]">Pindai kode QRIS merchant</p>
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-3 text-sm font-medium bg-[#171923] text-white hover:bg-[#2a2d3d] disabled:opacity-60"
-              >
-                {submitting ? 'Membuat Pesanan...' : `Buat Pesanan · ${formatIDR(price)}`}
-              </button>
-            </form>
-          ) : createdOrder.status === 'payment_submitted' ? (
-            <div className="border border-emerald-200 bg-emerald-50/40 p-8 space-y-4">
-              <div className="flex items-center gap-3">
-                <CheckCircle2 className="w-6 h-6 text-emerald-600" />
-                <h2 className="font-display text-xl font-bold text-[#171923]">Bukti Pembayaran Terkirim</h2>
-              </div>
-              <p className="text-sm text-[#171923] leading-relaxed">
-                Pesanan <span className="font-mono font-semibold">{createdOrder.orderNumber}</span> sedang menunggu verifikasi manual oleh admin SAPA TECH. Setelah ditandai <strong>Lunas</strong>, tombol unduhan akan terbuka otomatis di akun Anda.
-              </p>
-              <Link to="/account" className="inline-block px-5 py-2.5 text-sm font-medium bg-[#171923] text-white">
-                Lihat Pesanan Saya
-              </Link>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="border border-[#E5E7EB] bg-[#F5F6FA] p-6 space-y-3">
-                <div className="flex items-center justify-between gap-4">
-                  <h2 className="font-display text-lg font-semibold text-[#171923]">
-                    2. Petunjuk pembayaran
-                  </h2>
-                  <span className="font-mono text-xs text-[#6366F1] font-semibold">
-                    {createdOrder.orderNumber}
-                  </span>
-                </div>
-                <p className="text-sm text-[#171923] font-mono tabular-nums">
-                  Total tagihan: <strong>{formatIDR(createdOrder.amount)}</strong>
-                </p>
-
-                {createdOrder.paymentMethod === 'bank_transfer' ? (
-                  paySettings?.bankAccountNumber ? (
-                    <dl className="pt-3 border-t border-[#D4D4D8] text-sm space-y-1.5">
-                      <div className="flex justify-between"><dt className="text-[#71717A]">Bank</dt><dd className="font-medium">{paySettings.bankName}</dd></div>
-                      <div className="flex justify-between"><dt className="text-[#71717A]">Nomor Rekening</dt><dd className="font-mono font-semibold">{paySettings.bankAccountNumber}</dd></div>
-                      <div className="flex justify-between"><dt className="text-[#71717A]">Atas Nama</dt><dd className="font-medium">{paySettings.bankAccountHolder}</dd></div>
-                    </dl>
-                  ) : (
-                    <p className="pt-3 border-t border-[#D4D4D8] text-xs text-amber-900">
-                      Detail rekening bank belum diatur. Lengkapi di menu Admin &gt; Pengaturan sebelum menerima transfer langsung.
-                    </p>
-                  )
-                ) : paySettings?.qrisImageUrl ? (
-                  <div className="pt-3 border-t border-[#D4D4D8]">
-                    <SafeImage
-                      src={paySettings.qrisImageUrl}
-                      alt="Kode pembayaran QRIS merchant"
-                      className="max-w-xs border border-[#E5E7EB] bg-white p-2"
-                    />
-                  </div>
-                ) : (
-                  <p className="pt-3 border-t border-[#D4D4D8] text-xs text-amber-900">
-                    Kode QRIS merchant belum diatur. Tambahkan URL gambar QRIS yang valid di menu Admin &gt; Pengaturan.
-                  </p>
-                )}
-              </div>
-
-              <form onSubmit={handleSubmitProof} className="border border-[#E5E7EB] bg-white p-7 space-y-4">
-                <h2 className="font-display text-lg font-semibold text-[#171923]">
-                  3. Unggah bukti pembayaran
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          <div className="lg:col-span-7 space-y-6">
+            {!createdOrder ? (
+              <form onSubmit={handleCreateOrder} className="nb-panel bg-[#FFFDF8] p-6 sm:p-7 space-y-5">
+                <h2 className="font-display text-lg font-extrabold text-[#14141A] pb-3 border-b-2 border-dashed border-[#14141A]/20">
+                  1. Data pembeli &amp; metode pembayaran
                 </h2>
 
-                <div>
-                  <label htmlFor="pay-sender" className="block text-xs font-medium text-[#171923] mb-1.5">Nama pemilik rekening pengirim</label>
-                  <input
-                    id="pay-sender"
-                    required
-                    value={senderName}
-                    onChange={(e) => setSenderName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#E5E7EB] focus:outline-none focus:border-[#6366F1]"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="pay-file" className="block text-xs font-medium text-[#171923] mb-1.5">
-                    File bukti transfer (JPG, PNG, atau PDF — maks 5 MB)
-                  </label>
-                  <label
-                    htmlFor="pay-file"
-                    className="flex items-center gap-3 px-4 py-3 border border-dashed border-[#D4D4D8] bg-[#F5F6FA] text-xs text-[#71717A] cursor-pointer hover:border-[#6366F1]"
-                  >
-                    <Upload className="w-4 h-4" />
-                    <span>{proofFile ? proofFile.name : 'Pilih gambar bukti atau PDF'}</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="co-name" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
+                      Nama lengkap
+                    </label>
                     <input
-                      id="pay-file"
-                      type="file"
-                      accept="image/*,application/pdf"
-                      className="sr-only"
-                      onChange={(e) => setProofFile(e.target.files?.[0] || null)}
+                      id="co-name"
+                      required
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm font-medium bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
                     />
-                  </label>
+                  </div>
+                  <div>
+                    <label htmlFor="co-phone" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
+                      WhatsApp / Telepon (opsional)
+                    </label>
+                    <input
+                      id="co-phone"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label htmlFor="pay-url" className="block text-xs font-medium text-[#171923] mb-1.5">
-                    Atau tempel URL gambar bukti (https://...)
+                  <label htmlFor="co-email" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
+                    Email untuk struk
                   </label>
                   <input
-                    id="pay-url"
-                    type="url"
-                    value={proofUrl}
-                    onChange={(e) => setProofUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#E5E7EB] focus:outline-none focus:border-[#6366F1]"
+                    id="co-email"
+                    type="email"
+                    required
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="pay-note" className="block text-xs font-medium text-[#171923] mb-1.5">Catatan (opsional)</label>
-                  <input
-                    id="pay-note"
-                    value={proofNote}
-                    onChange={(e) => setProofNote(e.target.value)}
-                    placeholder="Waktu transfer atau nomor referensi"
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#E5E7EB] focus:outline-none focus:border-[#6366F1]"
-                  />
+                  <span className="block text-xs font-extrabold text-[#14141A] mb-2">
+                    Metode pembayaran
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setMethod('bank_transfer')}
+                      className={`p-4 text-left rounded-xl border-2 transition-all ${
+                        method === 'bank_transfer'
+                          ? 'border-[#14141A] bg-[#F7CE38] shadow-[3px_3px_0_#14141A]'
+                          : 'border-[#14141A]/50 bg-[#F5F0E6] hover:border-[#14141A]'
+                      }`}
+                    >
+                      <p className="text-sm font-extrabold text-[#14141A] inline-flex items-center gap-2">
+                        <CreditCard className="w-4 h-4" />
+                        Transfer Bank Manual
+                      </p>
+                      <p className="mt-1 text-xs font-medium text-[#14141A]/80">
+                        Transfer &amp; unggah bukti
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMethod('qris')}
+                      className={`p-4 text-left rounded-xl border-2 transition-all ${
+                        method === 'qris'
+                          ? 'border-[#14141A] bg-[#A6EE9D] shadow-[3px_3px_0_#14141A]'
+                          : 'border-[#14141A]/50 bg-[#F5F0E6] hover:border-[#14141A]'
+                      }`}
+                    >
+                      <p className="text-sm font-extrabold text-[#14141A] inline-flex items-center gap-2">
+                        <QrCode className="w-4 h-4" />
+                        QRIS Manual
+                      </p>
+                      <p className="mt-1 text-xs font-medium text-[#14141A]/80">
+                        Pindai kode QRIS merchant
+                      </p>
+                    </button>
+                  </div>
                 </div>
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full py-3 text-sm font-medium bg-[#6366F1] text-white hover:bg-[#4F46E5] disabled:opacity-60"
+                  className="nb-btn w-full py-3 text-sm font-extrabold bg-[#27B0DF] text-[#14141A] disabled:opacity-60"
                 >
-                  {submitting ? 'Mengirim Bukti...' : 'Kirim Bukti Pembayaran'}
+                  {submitting ? 'Membuat Pesanan...' : `Buat Pesanan · ${formatIDR(price)}`}
                 </button>
               </form>
-            </div>
-          )}
-        </div>
+            ) : createdOrder.status === 'payment_submitted' ? (
+              <div className="nb-panel bg-[#A6EE9D] p-7 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-7 h-7 text-[#14141A]" />
+                  <h2 className="font-display text-2xl font-extrabold text-[#14141A]">
+                    Bukti Pembayaran Terkirim
+                  </h2>
+                </div>
+                <p className="text-sm font-medium text-[#14141A] leading-relaxed">
+                  Pesanan <span className="font-mono font-extrabold">{createdOrder.orderNumber}</span> sedang menunggu verifikasi manual oleh admin SAPA TECH. Setelah ditandai <strong>Lunas</strong>, tombol unduhan akan terbuka otomatis di akun Anda.
+                </p>
+                <Link
+                  to="/account"
+                  className="nb-btn inline-block px-5 py-2.5 text-sm font-extrabold bg-[#FFFDF8] text-[#14141A]"
+                >
+                  Lihat Pesanan Saya
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                <div className="nb-panel bg-[#F7CE38] p-6 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="font-display text-lg font-extrabold text-[#14141A]">
+                      2. Petunjuk pembayaran
+                    </h2>
+                    <span className="font-mono text-xs font-extrabold px-2.5 py-1 bg-[#FFFDF8] border-2 border-[#14141A] rounded-lg">
+                      {createdOrder.orderNumber}
+                    </span>
+                  </div>
+                  <p className="text-sm text-[#14141A] font-mono tabular-nums">
+                    Total tagihan: <strong>{formatIDR(createdOrder.amount)}</strong>
+                  </p>
 
-        <aside className="lg:col-span-5 border border-[#E5E7EB] bg-[#F5F6FA] p-6 space-y-5">
-          <h2 className="font-display text-sm font-semibold text-[#171923]">Ringkasan Pesanan</h2>
-          <div className="flex items-start gap-4 pb-5 border-b border-[#D4D4D8]">
-            <SafeImage
-              src={product.previewImage}
-              alt={product.name}
-              className="w-20 h-16 object-cover border border-[#E5E7EB] shrink-0"
-            />
-            <div className="min-w-0">
-              <p className="font-display text-sm font-semibold text-[#171923]">{product.name}</p>
-              <p className="mt-1 text-xs text-[#71717A]">{product.fileFormat}</p>
+                  {createdOrder.paymentMethod === 'bank_transfer' ? (
+                    paySettings?.bankAccountNumber ? (
+                      <dl className="pt-3 border-t-2 border-dashed border-[#14141A]/30 text-sm space-y-1.5 bg-[#FFFDF8] p-4 rounded-xl border-2 border-[#14141A]">
+                        <div className="flex justify-between gap-3"><dt className="font-bold text-[#52525B]">Bank</dt><dd className="font-extrabold">{paySettings.bankName}</dd></div>
+                        <div className="flex justify-between gap-3"><dt className="font-bold text-[#52525B]">Nomor Rekening</dt><dd className="font-mono font-extrabold">{paySettings.bankAccountNumber}</dd></div>
+                        <div className="flex justify-between gap-3"><dt className="font-bold text-[#52525B]">Atas Nama</dt><dd className="font-extrabold">{paySettings.bankAccountHolder}</dd></div>
+                      </dl>
+                    ) : (
+                      <p className="pt-3 border-t-2 border-dashed border-[#14141A]/30 text-xs font-bold text-[#14141A]">
+                        Detail rekening bank belum diatur. Lengkapi di menu Admin &gt; Pengaturan sebelum menerima transfer langsung.
+                      </p>
+                    )
+                  ) : paySettings?.qrisImageUrl ? (
+                    <div className="pt-3 border-t-2 border-dashed border-[#14141A]/30">
+                      <SafeImage
+                        src={paySettings.qrisImageUrl}
+                        alt="Kode pembayaran QRIS merchant"
+                        className="max-w-xs border-2 border-[#14141A] rounded-xl bg-white p-2 shadow-[3px_3px_0_#14141A]"
+                      />
+                    </div>
+                  ) : (
+                    <p className="pt-3 border-t-2 border-dashed border-[#14141A]/30 text-xs font-bold text-[#14141A]">
+                      Kode QRIS merchant belum diatur. Tambahkan URL gambar QRIS yang valid di menu Admin &gt; Pengaturan.
+                    </p>
+                  )}
+                </div>
+
+                <form onSubmit={handleSubmitProof} className="nb-panel bg-[#FFFDF8] p-6 sm:p-7 space-y-4">
+                  <h2 className="font-display text-lg font-extrabold text-[#14141A]">
+                    3. Unggah bukti pembayaran
+                  </h2>
+
+                  <div>
+                    <label htmlFor="pay-sender" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
+                      Nama pemilik rekening pengirim
+                    </label>
+                    <input
+                      id="pay-sender"
+                      required
+                      value={senderName}
+                      onChange={(e) => setSenderName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm font-medium bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="pay-file" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
+                      File bukti transfer (JPG, PNG, atau PDF — maks 5 MB)
+                    </label>
+                    <label
+                      htmlFor="pay-file"
+                      className="flex items-center gap-3 px-4 py-3 border-2 border-dashed border-[#14141A] rounded-xl bg-[#F5F0E6] text-xs font-bold text-[#14141A] cursor-pointer hover:bg-[#A6EE9D]/40"
+                    >
+                      <Upload className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{proofFile ? proofFile.name : 'Pilih gambar bukti atau PDF'}</span>
+                      <input
+                        id="pay-file"
+                        type="file"
+                        accept="image/*,application/pdf"
+                        className="sr-only"
+                        onChange={(e) => setProofFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  </div>
+
+                  <div>
+                    <label htmlFor="pay-url" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
+                      Atau tempel URL gambar bukti (https://...)
+                    </label>
+                    <input
+                      id="pay-url"
+                      type="url"
+                      value={proofUrl}
+                      onChange={(e) => setProofUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="pay-note" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
+                      Catatan (opsional)
+                    </label>
+                    <input
+                      id="pay-note"
+                      value={proofNote}
+                      onChange={(e) => setProofNote(e.target.value)}
+                      placeholder="Waktu transfer atau nomor referensi"
+                      className="w-full px-3.5 py-2.5 text-sm font-medium bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="nb-btn w-full py-3 text-sm font-extrabold bg-[#A6EE9D] text-[#14141A] disabled:opacity-60"
+                  >
+                    {submitting ? 'Mengirim Bukti...' : 'Kirim Bukti Pembayaran'}
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+
+          <aside className="lg:col-span-5 lg:sticky lg:top-24 nb-panel bg-[#C7B9EE] p-6 space-y-5">
+            <h2 className="font-display text-base font-extrabold text-[#14141A]">
+              Ringkasan Pesanan
+            </h2>
+            <div className="flex items-start gap-4 p-3.5 bg-[#FFFDF8] border-2 border-[#14141A] rounded-xl shadow-[3px_3px_0_#14141A]">
+              <SafeImage
+                src={product.previewImage}
+                alt={product.name}
+                className="w-20 h-16 object-cover border-2 border-[#14141A] rounded-lg shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="font-display text-sm font-extrabold text-[#14141A]">
+                  {product.name}
+                </p>
+                <p className="mt-1 text-xs font-mono font-bold text-[#52525B]">
+                  {product.fileFormat}
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex justify-between text-sm font-mono tabular-nums">
-            <span className="text-[#71717A] font-sans">Total</span>
-            <span className="font-bold text-[#171923]">{formatIDR(price)}</span>
-          </div>
-          <div className="pt-4 border-t border-[#D4D4D8] flex items-start gap-2.5 text-xs text-[#71717A]">
-            <ShieldCheck className="w-4 h-4 text-[#6366F1] shrink-0 mt-0.5" />
-            <span>
-              Pesanan tidak pernah otomatis ditandai lunas. Unduhan hanya terbuka setelah verifikasi resmi dari admin.
-            </span>
-          </div>
-        </aside>
+            <div className="flex justify-between items-baseline p-3.5 bg-[#F7CE38] border-2 border-[#14141A] rounded-xl text-sm font-mono tabular-nums">
+              <span className="text-[#14141A] font-sans font-extrabold">Total Bayar</span>
+              <span className="text-lg font-extrabold text-[#14141A]">{formatIDR(price)}</span>
+            </div>
+            <div className="flex items-start gap-2.5 text-xs font-semibold text-[#14141A]/90 bg-[#FFFDF8] p-3.5 rounded-xl border-2 border-[#14141A]">
+              <ShieldCheck className="w-4 h-4 text-[#4356D6] shrink-0 mt-0.5" />
+              <span>
+                Pesanan tidak pernah otomatis ditandai lunas. Unduhan hanya terbuka setelah verifikasi resmi dari admin.
+              </span>
+            </div>
+          </aside>
+        </div>
       </div>
     </div>
   );

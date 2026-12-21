@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Download, LogOut, Trash2 } from 'lucide-react';
+import { Bookmark, Download, LayoutDashboard, LogOut, Package, Trash2, User } from 'lucide-react';
 import {
   collection,
   deleteDoc,
@@ -16,8 +16,14 @@ import {
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { formatDate, formatIDR, makeId, updatePageMeta } from '../lib/utils';
+import { formatDate, formatIDR, isSafeUrl, makeId, updatePageMeta } from '../lib/utils';
 import type { DownloadRecord, FavoriteItem, Order } from '../types/models';
+import {
+  CloverGreen,
+  FlowerOrange,
+  RingSticker,
+  SparkleYellow,
+} from '../components/NeoDecorations';
 
 export function AccountPage() {
   const { user, profile, role, isAdmin, authReady, logout, refreshProfile } = useAuth();
@@ -140,176 +146,297 @@ export function AccountPage() {
 
   if (!user) return null;
 
+  const avatarUrl = profile?.photoURL || user.photoURL || '';
+  const showAvatar = Boolean(avatarUrl && isSafeUrl(avatarUrl));
+  const initials = (profile?.displayName || user.displayName || user.email || 'ST')
+    .slice(0, 2)
+    .toUpperCase();
+  const roleLabel =
+    role === 'super_admin' ? 'Super Admin' : role === 'author' ? 'Penulis' : 'Pelanggan';
+
   return (
-    <div className="max-w-[1160px] mx-auto px-5 lg:px-8 py-12 lg:py-16 space-y-12">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E5E7EB]">
-        <div>
-          <p className="text-xs text-[#6366F1] font-medium">
-            Akun {role === 'super_admin' ? 'Super Admin' : role === 'author' ? 'Penulis' : 'Pelanggan'}
-          </p>
-          <h1 className="mt-1 font-display text-3xl font-bold text-[#171923]">
-            {profile?.displayName || user.email}
-          </h1>
-        </div>
-        <div className="flex items-center gap-3">
-          {isAdmin && (
-            <Link to="/admin" className="px-4 py-2 text-xs font-medium bg-[#6366F1] text-white">
-              Dasbor Admin
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={() => logout().then(() => navigate('/'))}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium border border-[#E5E7EB] text-[#171923] hover:bg-[#F5F6FA]"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Keluar
-          </button>
-        </div>
-      </div>
+    <div className="relative bg-[#F5F0E6] min-h-[75vh] text-[#14141A] overflow-x-clip">
+      <RingSticker
+        color="#9B7EDE"
+        className="hidden xl:block absolute top-14 left-6 w-11 h-11 -rotate-12 pointer-events-none"
+      />
+      <CloverGreen className="hidden xl:block absolute bottom-12 right-8 w-16 h-16 rotate-12 pointer-events-none opacity-85" />
 
-      {/* Profile Settings */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-4 border border-[#E5E7EB] bg-[#F5F6FA] p-6 space-y-4">
-          <h2 className="font-display text-base font-semibold text-[#171923]">Detail Profil</h2>
-          <div>
-            <label htmlFor="acc-name" className="block text-xs text-[#71717A] mb-1">Nama Tampilan</label>
-            <input
-              id="acc-name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-[#E5E7EB] bg-white"
-            />
-          </div>
-          <div>
-            <label htmlFor="acc-phone" className="block text-xs text-[#71717A] mb-1">Telepon / WhatsApp</label>
-            <input
-              id="acc-phone"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-[#E5E7EB] bg-white"
-            />
-          </div>
-          <p className="text-xs text-[#71717A]">{user.email}</p>
-          <button
-            type="button"
-            onClick={handleSaveProfile}
-            disabled={saving}
-            className="w-full py-2.5 text-xs font-medium bg-[#171923] text-white disabled:opacity-60"
-          >
-            {saving ? 'Menyimpan...' : 'Simpan Profil'}
-          </button>
-        </div>
+      <div className="max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 space-y-8 relative z-10">
+        {/* Neo-Brutalist Electric Blue Account Header */}
+        <div className="nb-panel bg-[#4356D6] text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5 relative overflow-hidden">
+          <SparkleYellow className="hidden sm:block absolute top-4 right-56 w-8 h-8 pointer-events-none" />
+          <FlowerOrange className="hidden sm:block absolute -bottom-6 -right-6 w-20 h-20 rotate-12 pointer-events-none opacity-90" />
 
-        {/* Orders */}
-        <div className="lg:col-span-8 space-y-6">
-          <h2 className="font-display text-xl font-bold text-[#171923]">Pesanan Saya</h2>
-          {loading ? (
-            <p className="text-sm text-[#71717A]">Memuat pesanan...</p>
-          ) : orders.length === 0 ? (
-            <div className="border border-[#E5E7EB] bg-[#F5F6FA] p-6 text-sm text-[#71717A]">
-              Anda belum memiliki pesanan.{' '}
-              <Link to="/store" className="text-[#6366F1] underline">Jelajahi Toko Digital</Link>.
+          <div className="flex items-center gap-4 min-w-0 relative z-10">
+            <div className="w-16 h-16 rounded-2xl border-2 border-[#14141A] shadow-[3px_3px_0_#14141A] bg-[#F7CE38] overflow-hidden flex items-center justify-center shrink-0">
+              {showAvatar ? (
+                <img
+                  src={avatarUrl}
+                  alt={profile?.displayName || user.email || 'Profil'}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="font-display text-xl font-extrabold text-[#14141A]">
+                  {initials}
+                </span>
+              )}
             </div>
-          ) : (
-            <div className="overflow-x-auto border border-[#E5E7EB]">
-              <table className="w-full text-sm text-left border-collapse">
-                <thead className="bg-[#F5F6FA] border-b border-[#E5E7EB] text-xs text-[#71717A]">
-                  <tr>
-                    <th className="px-4 py-3 font-medium">Pesanan</th>
-                    <th className="px-4 py-3 font-medium">Produk</th>
-                    <th className="px-4 py-3 font-medium">Nominal</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5E7EB]">
-                  {orders.map((ord) => (
-                    <tr key={ord.id}>
-                      <td className="px-4 py-3 font-mono text-xs">{ord.orderNumber}</td>
-                      <td className="px-4 py-3 font-medium text-[#171923]">{ord.productName}</td>
-                      <td className="px-4 py-3 font-mono text-xs tabular-nums">{formatIDR(ord.amount)}</td>
-                      <td className="px-4 py-3 text-xs">
-                        {ord.status === 'paid'
-                          ? 'Lunas'
-                          : ord.status === 'payment_submitted'
-                            ? 'Menunggu Verifikasi'
-                            : ord.status === 'awaiting_payment'
-                              ? 'Menunggu Pembayaran'
-                              : ord.status === 'rejected'
-                                ? 'Ditolak'
-                                : ord.status.replace('_', ' ')}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {ord.status === 'paid' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleAuthorizedDownload(ord)}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6366F1] hover:underline"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            Unduh
-                          </button>
-                        ) : (
-                          <span className="text-xs text-[#71717A]">Menunggu persetujuan</span>
-                        )}
-                      </td>
-                    </tr>
+            <div className="min-w-0">
+              <span className="inline-block px-2.5 py-0.5 text-[11px] font-extrabold bg-[#A6EE9D] text-[#14141A] border-2 border-[#14141A] rounded-md">
+                Akun {roleLabel}
+              </span>
+              <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white truncate">
+                {profile?.displayName || user.email}
+              </h1>
+              <p className="text-xs font-mono text-white/85 truncate">{user.email}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 relative z-10 shrink-0">
+            {isAdmin && (
+              <Link
+                to="/admin"
+                className="nb-btn inline-flex items-center gap-2 px-4 py-2.5 text-xs font-extrabold bg-[#F7CE38] text-[#14141A]"
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                Dasbor Admin
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => logout().then(() => navigate('/'))}
+              className="nb-btn inline-flex items-center gap-2 px-4 py-2.5 text-xs font-extrabold bg-[#F46024] text-white"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Keluar
+            </button>
+          </div>
+        </div>
+
+        {/* Profile Settings & Account Data */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          <div className="lg:col-span-4 nb-panel bg-[#FFFDF8] p-6 space-y-4">
+            <div className="flex items-center gap-2.5 pb-3 border-b-2 border-dashed border-[#14141A]/20">
+              <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#C7B9EE] border-2 border-[#14141A]">
+                <User className="w-4 h-4 text-[#14141A]" />
+              </span>
+              <h2 className="font-display text-base font-extrabold text-[#14141A]">
+                Detail Profil
+              </h2>
+            </div>
+
+            <div>
+              <label
+                htmlFor="acc-name"
+                className="block text-xs font-extrabold text-[#14141A] mb-1.5"
+              >
+                Nama Tampilan
+              </label>
+              <input
+                id="acc-name"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm font-medium border-2 border-[#14141A] rounded-xl bg-[#F5F0E6] focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="acc-phone"
+                className="block text-xs font-extrabold text-[#14141A] mb-1.5"
+              >
+                Telepon / WhatsApp
+              </label>
+              <input
+                id="acc-phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm font-mono border-2 border-[#14141A] rounded-xl bg-[#F5F0E6] focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
+              />
+            </div>
+
+            <p className="text-xs font-mono text-[#52525B] break-all">{user.email}</p>
+
+            <button
+              type="button"
+              onClick={handleSaveProfile}
+              disabled={saving}
+              className="nb-btn w-full py-2.5 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] disabled:opacity-60"
+            >
+              {saving ? 'Menyimpan...' : 'Simpan Profil'}
+            </button>
+          </div>
+
+          <div className="lg:col-span-8 space-y-6">
+            {/* Orders */}
+            <div className="nb-panel bg-[#FFFDF8] p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#F7CE38] border-2 border-[#14141A]">
+                  <Package className="w-4 h-4 text-[#14141A]" />
+                </span>
+                <h2 className="font-display text-xl font-extrabold text-[#14141A]">Pesanan Saya</h2>
+              </div>
+
+              {loading ? (
+                <p className="text-sm font-medium text-[#52525B]">Memuat pesanan...</p>
+              ) : orders.length === 0 ? (
+                <div className="border-2 border-dashed border-[#14141A]/30 rounded-xl bg-[#F5F0E6] p-5 text-sm font-medium text-[#52525B]">
+                  Anda belum memiliki pesanan.{' '}
+                  <Link to="/store" className="font-bold text-[#4356D6] underline">
+                    Jelajahi Toko Digital
+                  </Link>
+                  .
+                </div>
+              ) : (
+                <div className="overflow-x-auto border-2 border-[#14141A] rounded-xl">
+                  <table className="w-full text-sm text-left border-collapse">
+                    <thead className="bg-[#F7CE38] border-b-2 border-[#14141A] text-xs font-extrabold text-[#14141A]">
+                      <tr>
+                        <th className="px-4 py-3">Pesanan</th>
+                        <th className="px-4 py-3">Produk</th>
+                        <th className="px-4 py-3">Nominal</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#14141A]/20">
+                      {orders.map((ord) => (
+                        <tr key={ord.id} className="hover:bg-[#F5F0E6]/70">
+                          <td className="px-4 py-3 font-mono text-xs font-bold">
+                            {ord.orderNumber}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-[#14141A]">{ord.productName}</td>
+                          <td className="px-4 py-3 font-mono text-xs font-bold tabular-nums">
+                            {formatIDR(ord.amount)}
+                          </td>
+                          <td className="px-4 py-3 text-xs">
+                            <span
+                              className={`inline-block px-2 py-0.5 text-[10px] font-extrabold border border-[#14141A] rounded-md ${
+                                ord.status === 'paid'
+                                  ? 'bg-[#A6EE9D]'
+                                  : ord.status === 'payment_submitted'
+                                    ? 'bg-[#27B0DF]'
+                                    : ord.status === 'rejected'
+                                      ? 'bg-[#F46024] text-white'
+                                      : 'bg-[#F7CE38]'
+                              }`}
+                            >
+                              {ord.status === 'paid'
+                                ? 'Lunas'
+                                : ord.status === 'payment_submitted'
+                                  ? 'Menunggu Verifikasi'
+                                  : ord.status === 'awaiting_payment'
+                                    ? 'Menunggu Pembayaran'
+                                    : ord.status === 'rejected'
+                                      ? 'Ditolak'
+                                      : ord.status.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {ord.status === 'paid' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleAuthorizedDownload(ord)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold bg-[#A6EE9D] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                Unduh
+                              </button>
+                            ) : (
+                              <span className="text-xs font-medium text-[#52525B]">
+                                Menunggu persetujuan
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Downloads History */}
+            <div className="nb-panel bg-[#FFFDF8] p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#A6EE9D] border-2 border-[#14141A]">
+                  <Download className="w-4 h-4 text-[#14141A]" />
+                </span>
+                <h2 className="font-display text-xl font-extrabold text-[#14141A]">
+                  Riwayat Unduhan
+                </h2>
+              </div>
+
+              {downloads.length === 0 ? (
+                <p className="text-sm font-medium text-[#52525B]">
+                  Belum ada riwayat unduhan yang tercatat.
+                </p>
+              ) : (
+                <ul className="divide-y-2 divide-[#14141A]/15 border-2 border-[#14141A] rounded-xl bg-[#F5F0E6]">
+                  {downloads.map((dl) => (
+                    <li
+                      key={dl.id}
+                      className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
+                    >
+                      <span className="font-bold text-[#14141A]">{dl.productName}</span>
+                      <span className="text-xs font-mono font-semibold text-[#52525B] shrink-0">
+                        {dl.isFree ? 'Gratis' : 'Dibeli'} · {formatDate(dl.createdAt)}
+                      </span>
+                    </li>
                   ))}
-                </tbody>
-              </table>
+                </ul>
+              )}
             </div>
-          )}
 
-          {/* Downloads History */}
-          <div className="pt-4">
-            <h2 className="font-display text-xl font-bold text-[#171923] mb-4">Riwayat Unduhan</h2>
-            {downloads.length === 0 ? (
-              <p className="text-sm text-[#71717A]">Belum ada riwayat unduhan yang tercatat.</p>
-            ) : (
-              <ul className="divide-y divide-[#E5E7EB] border border-[#E5E7EB]">
-                {downloads.map((dl) => (
-                  <li key={dl.id} className="px-4 py-3 flex items-center justify-between text-sm">
-                    <span className="font-medium text-[#171923]">{dl.productName}</span>
-                    <span className="text-xs text-[#71717A]">
-                      {dl.isFree ? 'Gratis' : 'Dibeli'} · {formatDate(dl.createdAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+            {/* Favorites */}
+            <div className="nb-panel bg-[#FFFDF8] p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#C7B9EE] border-2 border-[#14141A]">
+                  <Bookmark className="w-4 h-4 text-[#14141A]" />
+                </span>
+                <h2 className="font-display text-xl font-extrabold text-[#14141A]">
+                  Favorit Tersimpan
+                </h2>
+              </div>
 
-          {/* Favorites */}
-          <div className="pt-4">
-            <h2 className="font-display text-xl font-bold text-[#171923] mb-4">Favorit Tersimpan</h2>
-            {favorites.length === 0 ? (
-              <p className="text-sm text-[#71717A]">Belum ada artikel atau template yang disimpan.</p>
-            ) : (
-              <ul className="divide-y divide-[#E5E7EB] border border-[#E5E7EB]">
-                {favorites.map((fav) => (
-                  <li key={fav.id} className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
-                    <Link
-                      to={fav.itemType === 'article' ? `/tutorials/${fav.itemSlug}` : `/store/${fav.itemSlug}`}
-                      className="font-medium text-[#171923] hover:text-[#6366F1]"
+              {favorites.length === 0 ? (
+                <p className="text-sm font-medium text-[#52525B]">
+                  Belum ada artikel atau template yang disimpan.
+                </p>
+              ) : (
+                <ul className="divide-y-2 divide-[#14141A]/15 border-2 border-[#14141A] rounded-xl bg-[#F5F0E6]">
+                  {favorites.map((fav) => (
+                    <li
+                      key={fav.id}
+                      className="px-4 py-3 flex items-center justify-between gap-4 text-sm"
                     >
-                      {fav.itemTitle}
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveFavorite(fav.id)}
-                      aria-label="Hapus favorit"
-                      className="text-[#71717A] hover:text-red-600"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+                      <Link
+                        to={
+                          fav.itemType === 'article'
+                            ? `/tutorials/${fav.itemSlug}`
+                            : `/store/${fav.itemSlug}`
+                        }
+                        className="font-bold text-[#14141A] hover:text-[#4356D6] hover:underline"
+                      >
+                        {fav.itemTitle}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFavorite(fav.id)}
+                        aria-label="Hapus favorit"
+                        className="p-1.5 rounded-lg border border-transparent text-[#52525B] hover:text-[#F46024] hover:border-[#14141A] hover:bg-[#FFFDF8]"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

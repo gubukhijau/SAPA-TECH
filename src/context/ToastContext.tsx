@@ -41,27 +41,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={toast.id}
             role="status"
-            className={`flex items-start gap-3 px-4 py-3 text-sm bg-white border shadow-sm transition-opacity ${
+            className={`flex items-start gap-3 px-4 py-3 text-sm font-bold border-2 border-[#14141A] rounded-xl shadow-[4px_4px_0_#14141A] transition-opacity ${
               toast.kind === 'success'
-                ? 'border-emerald-200 text-[#171923]'
+                ? 'bg-[#A6EE9D] text-[#14141A]'
                 : toast.kind === 'error'
-                  ? 'border-red-200 text-[#171923]'
-                  : 'border-[#E5E7EB] text-[#171923]'
+                  ? 'bg-[#F46024] text-white'
+                  : 'bg-[#FFFDF8] text-[#14141A]'
             }`}
           >
             {toast.kind === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-[#14141A] shrink-0 mt-0.5" />
             ) : toast.kind === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
             ) : (
-              <Info className="w-4 h-4 text-[#6366F1] shrink-0 mt-0.5" />
+              <Info className="w-4 h-4 text-[#4356D6] shrink-0 mt-0.5" />
             )}
             <p className="flex-1 leading-snug">{toast.message}</p>
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
               aria-label="Tutup notifikasi"
-              className="text-[#71717A] hover:text-[#171923] shrink-0"
+              className={`shrink-0 rounded-md p-0.5 ${
+                toast.kind === 'error'
+                  ? 'text-white/85 hover:text-white'
+                  : 'text-[#14141A]/70 hover:text-[#14141A]'
+              }`}
             >
               <X className="w-4 h-4" />
             </button>

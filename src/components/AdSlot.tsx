@@ -97,17 +97,17 @@ function AdSlotUnit({
     if (!import.meta.env.DEV) return null;
     return (
       <aside
-        className="no-print my-6 border border-dashed border-[#D4D4D8] bg-[#F5F6FA] px-4 py-6 text-center text-xs text-[#71717A]"
+        className="no-print my-6 border-2 border-dashed border-[#14141A]/40 rounded-xl bg-[#F5F0E6] px-4 py-6 text-center text-xs font-bold text-[#52525B]"
         aria-label="Slot iklan mode pengembangan"
       >
-        Slot iklan ({placement}) — hanya tampil di mode pengembangan. Tempel kode HTML unit iklan Google AdSense di menu Admin.
+        Slot iklan ({placement}) — hanya tampil di mode pengembangan. Atur ID slot Google AdSense di menu Admin.
       </aside>
     );
   }
 
   return (
     <aside className="no-print my-6 w-full overflow-hidden" aria-label="Iklan">
-      <div className="text-[11px] text-[#71717A] mb-1.5 text-center">Iklan</div>
+      <div className="text-[11px] font-bold text-[#52525B] mb-1.5 text-center">Iklan</div>
       <ins
         className="adsbygoogle block"
         style={{ display: 'block' }}

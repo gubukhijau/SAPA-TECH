@@ -3,6 +3,7 @@ import { CheckCircle2, ExternalLink, RefreshCw, Trash2 } from 'lucide-react';
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { useToast } from '../../context/ToastContext';
+import { useSiteBrand } from '../../context/SiteBrandContext';
 import { extractAdClientId } from '../../lib/adsense';
 import { makeId, slugify } from '../../lib/utils';
 import type { AdsSettings, Category, LegalPage, SeoSettings, SiteSettings } from '../../types/models';
@@ -570,6 +571,7 @@ export function GeneralSettingsPanel({
   onSaved?: (next: { site: SiteSettings; payment: SiteSettings; seo: SeoSettings }) => void;
 }) {
   const { showToast } = useToast();
+  const { updateBrand } = useSiteBrand();
   const [general, setGeneral] = useState<SiteSettings>(
     site || {
       id: 'general',
@@ -627,14 +629,41 @@ export function GeneralSettingsPanel({
     e.preventDefault();
     setSaving(true);
     try {
+      const existingGeneralSnap = await getDoc(doc(db, 'siteSettings', 'general'));
+      const existingGeneral = existingGeneralSnap.exists()
+        ? (existingGeneralSnap.data() as SiteSettings)
+        : site;
+
       const cleanGeneral: SiteSettings = {
+        ...(existingGeneral || {}),
         id: 'general',
-        siteName: (general.siteName || 'SAPA TECH').trim().slice(0, 80),
-        tagline: (general.tagline || 'Jelajahi Kreativitas. Kuasai Skill Digital.').trim().slice(0, 180),
-        domain: (general.domain || 'https://sapatech.cloud').trim().slice(0, 160),
+        siteName: (general.siteName || existingGeneral?.siteName || 'SAPA TECH').trim().slice(0, 80),
+        tagline: (
+          general.tagline ||
+          existingGeneral?.tagline ||
+          'Jelajahi Kreativitas. Kuasai Skill Digital.'
+        )
+          .trim()
+          .slice(0, 180),
+        domain: (general.domain || existingGeneral?.domain || 'https://sapatech.cloud')
+          .trim()
+          .slice(0, 160),
+        logoUrl: (existingGeneral?.logoUrl || general.logoUrl || '').trim().slice(0, 500),
+        faviconUrl: (existingGeneral?.faviconUrl || general.faviconUrl || '').trim().slice(0, 500),
+        footerDescription: (
+          existingGeneral?.footerDescription ||
+          general.footerDescription ||
+          ''
+        )
+          .trim()
+          .slice(0, 320),
+        whatsappNumber: (existingGeneral?.whatsappNumber || general.whatsappNumber || '')
+          .trim()
+          .slice(0, 40),
+        location: (existingGeneral?.location || general.location || '').trim().slice(0, 160),
         contactEmail: (general.contactEmail || '').trim().slice(0, 200),
         instagramUrl: (general.instagramUrl || '').trim().slice(0, 300),
-        youtubeUrl: (general.youtubeUrl || '').trim().slice(0, 300),
+        youtubeUrl: (general.youtubeUrl || existingGeneral?.youtubeUrl || '').trim().slice(0, 300),
         requireLoginForFreeDownloads: Boolean(general.requireLoginForFreeDownloads),
         gaMeasurementId: (general.gaMeasurementId || '').trim().slice(0, 60),
         searchConsoleVerification: (general.searchConsoleVerification || '').trim().slice(0, 120),
@@ -663,7 +692,7 @@ export function GeneralSettingsPanel({
       await Promise.all([
         setDoc(doc(db, 'siteSettings', 'general'), {
           ...cleanGeneral,
-          createdAt: site?.createdAt || serverTimestamp(),
+          createdAt: existingGeneral?.createdAt || serverTimestamp(),
           updatedAt: serverTimestamp(),
         }),
         setDoc(doc(db, 'siteSettings', 'payment'), {
@@ -681,6 +710,7 @@ export function GeneralSettingsPanel({
       setGeneral(cleanGeneral);
       setPay(cleanPay);
       setSeoForm(cleanSeo);
+      updateBrand(cleanGeneral);
       onSaved?.({ site: cleanGeneral, payment: cleanPay, seo: cleanSeo });
       showToast('Pengaturan situs, pembayaran, dan SEO berhasil disimpan.', 'success');
     } catch (err) {

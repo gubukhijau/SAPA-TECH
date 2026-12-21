@@ -14,6 +14,7 @@ import {
   Plus,
   Settings,
   Trash2,
+  UserCircle2,
   Users,
 } from 'lucide-react';
 import {
@@ -67,6 +68,7 @@ import {
   GeneralSettingsPanel,
   LegalPagesEditor,
 } from '../components/admin/AdminSettingsPanels';
+import { ProfileBrandingPanel } from '../components/admin/ProfileBrandingPanel';
 
 type AdminTab =
   | 'overview'
@@ -78,7 +80,8 @@ type AdminTab =
   | 'users'
   | 'ads'
   | 'settings'
-  | 'newsletter';
+  | 'newsletter'
+  | 'profile';
 
 const KPI_SURFACES = [
   'bg-[#A6EE9D]',
@@ -356,6 +359,7 @@ export function AdminPage() {
     { id: 'ads', label: 'AdSense', icon: Megaphone, adminOnly: true },
     { id: 'newsletter', label: 'Buletin', icon: Mail, adminOnly: true },
     { id: 'settings', label: 'Pengaturan & SEO', icon: Settings, adminOnly: true },
+    { id: 'profile', label: 'Profil & Identitas', icon: UserCircle2 },
   ];
 
   const visibleNav = navItems.filter((n) => !n.adminOnly || isAdmin);
@@ -398,7 +402,34 @@ export function AdminPage() {
           })}
         </nav>
 
-        <div className="p-4 border-t-2 border-[#14141A] flex lg:flex-col items-center lg:items-stretch justify-between gap-2 bg-[#3243B8]">
+        <div className="p-4 border-t-2 border-[#14141A] flex lg:flex-col items-center lg:items-stretch justify-between gap-2.5 bg-[#3243B8]">
+          <button
+            type="button"
+            onClick={() => setTab('profile')}
+            className="hidden lg:flex items-center gap-2.5 p-2 rounded-xl bg-[#FFFDF8]/15 border border-white/25 hover:bg-[#FFFDF8]/25 text-left transition-colors"
+          >
+            <div className="w-8 h-8 rounded-lg border-2 border-[#14141A] bg-[#F7CE38] overflow-hidden flex items-center justify-center shrink-0">
+              {(profile?.photoURL || user.photoURL) && isSafeUrl(profile?.photoURL || user.photoURL || '') ? (
+                <img
+                  src={profile?.photoURL || user.photoURL || ''}
+                  alt={profile?.displayName || user.displayName || 'Admin'}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="font-display text-xs font-extrabold text-[#14141A]">
+                  {(profile?.displayName || user.displayName || user.email || 'A')
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-extrabold text-white truncate">
+                {profile?.displayName || user.displayName || 'Admin'}
+              </p>
+              <p className="text-[10px] font-mono text-white/75 truncate">{user.email}</p>
+            </div>
+          </button>
           <Link
             to="/"
             className="nb-btn px-3 py-2 text-xs font-bold bg-[#FFFDF8] text-[#14141A] text-center whitespace-nowrap"
@@ -856,6 +887,13 @@ export function AdminPage() {
                   setPaymentSettings(payment);
                   setSeoSettings(seo);
                 }}
+              />
+            )}
+
+            {tab === 'profile' && (
+              <ProfileBrandingPanel
+                site={siteSettings}
+                onSiteUpdated={(next) => setSiteSettings(next)}
               />
             )}
           </>

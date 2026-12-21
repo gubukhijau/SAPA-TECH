@@ -198,6 +198,11 @@ export interface SiteSettings {
   siteName: string;
   tagline: string;
   domain: string;
+  logoUrl?: string;
+  faviconUrl?: string;
+  footerDescription?: string;
+  whatsappNumber?: string;
+  location?: string;
   contactEmail?: string;
   instagramUrl?: string;
   youtubeUrl?: string;

@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
+import { SiteBrandProvider } from './context/SiteBrandContext';
 import { ToastProvider } from './context/ToastContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
@@ -73,9 +74,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <ToastProvider>
-          <AppShell />
-        </ToastProvider>
+        <SiteBrandProvider>
+          <ToastProvider>
+            <AppShell />
+          </ToastProvider>
+        </SiteBrandProvider>
       </AuthProvider>
     </BrowserRouter>
   );

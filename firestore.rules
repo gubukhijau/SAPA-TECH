@@ -275,15 +275,21 @@ service cloud.firestore {
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['id', 'siteName', 'tagline', 'domain', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'id', 'siteName', 'tagline', 'domain', 'contactEmail', 'instagramUrl',
-          'youtubeUrl', 'requireLoginForFreeDownloads', 'bankName', 'bankAccountNumber',
-          'bankAccountHolder', 'qrisImageUrl', 'gaMeasurementId',
-          'searchConsoleVerification', 'createdAt', 'updatedAt'
+          'id', 'siteName', 'tagline', 'domain', 'logoUrl', 'faviconUrl',
+          'footerDescription', 'whatsappNumber', 'location', 'contactEmail',
+          'instagramUrl', 'youtubeUrl', 'requireLoginForFreeDownloads',
+          'bankName', 'bankAccountNumber', 'bankAccountHolder', 'qrisImageUrl',
+          'gaMeasurementId', 'searchConsoleVerification', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.siteName is string && data.siteName.size() <= 80
         && data.tagline is string && data.tagline.size() <= 180
         && data.domain is string && data.domain.size() <= 160
+        && (!('logoUrl' in data) || isOptString(data.logoUrl, 500))
+        && (!('faviconUrl' in data) || isOptString(data.faviconUrl, 500))
+        && (!('footerDescription' in data) || isOptString(data.footerDescription, 320))
+        && (!('whatsappNumber' in data) || isOptString(data.whatsappNumber, 40))
+        && (!('location' in data) || isOptString(data.location, 160))
         && (!('contactEmail' in data) || isOptString(data.contactEmail, 200))
         && (!('instagramUrl' in data) || isOptString(data.instagramUrl, 300))
         && (!('youtubeUrl' in data) || isOptString(data.youtubeUrl, 300))

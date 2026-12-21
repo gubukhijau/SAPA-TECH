@@ -1,0 +1,17 @@
+{
+  "functions": {
+    "api/ads-txt.js": {
+      "includeFiles": "firebase-applet-config.json"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/ads.txt",
+      "destination": "/api/ads-txt"
+    },
+    {
+      "source": "/((?!api/|assets/|ads\\.txt|robots\\.txt|sitemap\\.xml|favicon\\.ico).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

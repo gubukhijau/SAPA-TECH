@@ -45,6 +45,52 @@ function rateLimit(bucket: string, maxRequests: number, windowMs: number) {
 // Configurable in-memory ads.txt mirror (never invents a fake Google publisher ID)
 let configuredAdsTxt = '# SAPA TECH ads.txt\n# Atur ID penayang Google AdSense terverifikasi Anda di Admin > AdSense.\n';
 
+async function loadLiveAdsTxt(): Promise<string> {
+  try {
+    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const fbConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      if (fbConfig?.projectId && fbConfig?.firestoreDatabaseId) {
+        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+          fbConfig.projectId,
+        )}/databases/${encodeURIComponent(
+          fbConfig.firestoreDatabaseId,
+        )}/documents/adsSettings/config`;
+        const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (resp.ok) {
+          const data = (await resp.json()) as {
+            fields?: Record<string, { stringValue?: string }>;
+          };
+          const fields = data?.fields;
+          const custom = fields?.adsTxtContent?.stringValue?.trim() || '';
+          const hasDirective = custom
+            .split('\n')
+            .some((line) => line.trim() && !line.trim().startsWith('#'));
+          if (hasDirective) return `${custom}\n`;
+
+          const candidate =
+            fields?.adClientId?.stringValue ||
+            fields?.publisherId?.stringValue ||
+            fields?.slotHomepage?.stringValue ||
+            fields?.slotArticleTop?.stringValue ||
+            fields?.slotArticleMiddle?.stringValue ||
+            fields?.slotArticleBottom?.stringValue ||
+            fields?.slotSidebar?.stringValue ||
+            '';
+          const pubMatch = candidate.match(/pub-(\d{10,20})/i);
+          if (pubMatch) {
+            return `google.com, pub-${pubMatch[1]}, DIRECT, f08c47fec0942fa0\n`;
+          }
+          if (custom) return `${custom}\n`;
+        }
+      }
+    }
+  } catch {
+    // Fallback ke mirror in-memory jika sementara gagal menghubungi Firestore
+  }
+  return configuredAdsTxt;
+}
+
 // Dynamic sitemap slug registry (synced cleanly when articles/products are published)
 const sitemapSlugs = {
   articles: [] as string[],
@@ -126,9 +172,10 @@ async function startServer() {
     );
   });
 
-  // SEO: ads.txt
-  app.get('/ads.txt', (_req, res) => {
-    res.type('text/plain').send(configuredAdsTxt);
+  // SEO: ads.txt (sinkron langsung dari Firestore adsSettings/config)
+  app.get('/ads.txt', async (_req, res) => {
+    const content = await loadLiveAdsTxt();
+    res.type('text/plain; charset=utf-8').send(content);
   });
 
   // SEO: sitemap.xml

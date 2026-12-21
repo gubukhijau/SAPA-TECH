@@ -263,7 +263,7 @@ export function ArticleDetailPage() {
           </div>
         </header>
 
-        <figure className="mb-8 max-w-5xl">
+        <figure className="mb-8 w-full">
           <SafeImage
             src={article.featuredImage || ASSETS.hero}
             alt={article.featuredImageAlt || article.title}

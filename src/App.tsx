@@ -17,6 +17,7 @@ import { LoginPage } from './pages/LoginPage';
 import { LegalPage } from './pages/LegalPage';
 import { SitemapPage } from './pages/SitemapPage';
 import { AdminPage } from './pages/AdminPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { RuntimeSiteConfigLoader } from './components/RuntimeSiteConfigLoader';
 
 function ScrollToTop() {
@@ -59,7 +60,7 @@ function AppShell() {
             <Route path="/copyright" element={<LegalPage slug="copyright" />} />
             <Route path="/license" element={<LegalPage slug="license" />} />
             <Route path="/sitemap" element={<SitemapPage />} />
-            <Route path="*" element={<HomePage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </ErrorBoundary>
       </main>

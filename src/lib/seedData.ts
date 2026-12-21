@@ -1,6 +1,8 @@
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
   serverTimestamp,
   setDoc,
   writeBatch,
@@ -378,170 +380,184 @@ export const INITIAL_STARTER_PRODUCTS = [
 ];
 
 export async function seedInitialWorkspaceData(adminUid: string, adminName: string) {
-  const sentinelRef = doc(db, 'siteSettings', 'general');
-  const existingGeneral = await getDoc(sentinelRef);
+  try {
+    // Ambil ID dokumen yang sudah ada sekali per koleksi agar createdAt tidak tertimpa saat re-seed
+    const [
+      existingCatsSnap,
+      existingPcatsSnap,
+      existingAuthorSnap,
+      existingPagesSnap,
+      existingArticlesSnap,
+      existingProductsSnap,
+      existingGeneral,
+      existingAds,
+      existingSeo,
+      existingPay,
+    ] = await Promise.all([
+      getDocs(collection(db, 'categories')),
+      getDocs(collection(db, 'productCategories')),
+      getDoc(doc(db, 'authors', 'author-sapa-editorial')),
+      getDocs(collection(db, 'pages')),
+      getDocs(collection(db, 'articles')),
+      getDocs(collection(db, 'products')),
+      getDoc(doc(db, 'siteSettings', 'general')),
+      getDoc(doc(db, 'adsSettings', 'config')),
+      getDoc(doc(db, 'seoSettings', 'config')),
+      getDoc(doc(db, 'siteSettings', 'payment')),
+    ]);
 
-  const batch = writeBatch(db);
+    const existingCatIds = new Set(existingCatsSnap.docs.map((d) => d.id));
+    const existingPcatIds = new Set(existingPcatsSnap.docs.map((d) => d.id));
+    const existingPageIds = new Set(existingPagesSnap.docs.map((d) => d.id));
+    const existingArticleIds = new Set(existingArticlesSnap.docs.map((d) => d.id));
+    const existingProductIds = new Set(existingProductsSnap.docs.map((d) => d.id));
 
-  // Categories
-  for (const cat of DEFAULT_CATEGORIES) {
-    batch.set(
-      doc(db, 'categories', cat.id),
-      {
-        ...cat,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    );
-  }
+    const batch = writeBatch(db);
 
-  // Product Categories
-  for (const pcat of DEFAULT_PRODUCT_CATEGORIES) {
-    batch.set(
-      doc(db, 'productCategories', pcat.id),
-      {
-        ...pcat,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    );
-  }
+    // Categories (perbarui nama/deskripsi tanpa menimpa createdAt)
+    for (const cat of DEFAULT_CATEGORIES) {
+      const ref = doc(db, 'categories', cat.id);
+      if (existingCatIds.has(cat.id)) {
+        batch.set(ref, { ...cat, updatedAt: serverTimestamp() }, { merge: true });
+      } else {
+        batch.set(ref, { ...cat, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      }
+    }
 
-  // Initial Author Profile
-  batch.set(
-    doc(db, 'authors', 'author-sapa-editorial'),
-    {
+    // Product Categories
+    for (const pcat of DEFAULT_PRODUCT_CATEGORIES) {
+      const ref = doc(db, 'productCategories', pcat.id);
+      if (existingPcatIds.has(pcat.id)) {
+        batch.set(ref, { ...pcat, updatedAt: serverTimestamp() }, { merge: true });
+      } else {
+        batch.set(ref, { ...pcat, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      }
+    }
+
+    // Initial Author Profile
+    const authorRef = doc(db, 'authors', 'author-sapa-editorial');
+    const authorPayload = {
       id: 'author-sapa-editorial',
       uid: adminUid,
       name: adminName || 'Redaksi SAPA TECH',
       roleTitle: 'Direktur Editorial',
       bio: 'Mengkurasi edukasi desain grafis, alur kerja Adobe Photoshop, dan sistem template digital di SAPA TECH.',
       socialUrl: 'https://sapatech.cloud',
-      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
+    };
+    if (existingAuthorSnap.exists()) {
+      batch.set(authorRef, authorPayload, { merge: true });
+    } else {
+      batch.set(authorRef, { ...authorPayload, createdAt: serverTimestamp() });
+    }
 
-  // Legal Pages
-  for (const page of DEFAULT_LEGAL_PAGES) {
-    batch.set(
-      doc(db, 'pages', page.id),
-      {
-        ...page,
+    // Legal Pages (jangan timpa createdAt jika sudah ada)
+    for (const page of DEFAULT_LEGAL_PAGES) {
+      const ref = doc(db, 'pages', page.id);
+      if (existingPageIds.has(page.id)) {
+        batch.set(ref, { ...page, updatedAt: serverTimestamp() }, { merge: true });
+      } else {
+        batch.set(ref, { ...page, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      }
+    }
+
+    // Settings (hanya dibuat jika belum ada agar tidak menimpa pengaturan pemilik)
+    if (!existingGeneral.exists()) {
+      batch.set(doc(db, 'siteSettings', 'general'), {
+        id: 'general',
+        siteName: 'SAPA TECH',
+        tagline: 'Jelajahi Kreativitas. Kuasai Skill Digital.',
+        domain: 'https://sapatech.cloud',
+        contactEmail: '',
+        instagramUrl: '',
+        youtubeUrl: '',
+        requireLoginForFreeDownloads: false,
+        gaMeasurementId: '',
+        searchConsoleVerification: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    );
-  }
+      });
+    }
 
-  // Settings (only if not already created so we don't overwrite owner edits)
-  if (!existingGeneral.exists()) {
-    batch.set(sentinelRef, {
-      id: 'general',
-      siteName: 'SAPA TECH',
-      tagline: 'Jelajahi Kreativitas. Kuasai Skill Digital.',
-      domain: 'https://sapatech.cloud',
-      contactEmail: '',
-      instagramUrl: '',
-      youtubeUrl: '',
-      requireLoginForFreeDownloads: false,
-      gaMeasurementId: '',
-      searchConsoleVerification: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
+    if (!existingAds.exists()) {
+      batch.set(doc(db, 'adsSettings', 'config'), {
+        id: 'config',
+        enabled: false,
+        publisherId: '',
+        adClientId: '',
+        slotArticleTop: '',
+        slotArticleMiddle: '',
+        slotArticleBottom: '',
+        slotSidebar: '',
+        slotHomepage: '',
+        enableArticleTop: false,
+        enableArticleMiddle: false,
+        enableArticleBottom: false,
+        enableSidebar: false,
+        enableHomepage: false,
+        adsTxtContent: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
-  const adsRef = doc(db, 'adsSettings', 'config');
-  const existingAds = await getDoc(adsRef);
-  if (!existingAds.exists()) {
-    batch.set(adsRef, {
-      id: 'config',
-      enabled: false,
-      publisherId: '',
-      adClientId: '',
-      slotArticleTop: '',
-      slotArticleMiddle: '',
-      slotArticleBottom: '',
-      slotSidebar: '',
-      slotHomepage: '',
-      enableArticleTop: false,
-      enableArticleMiddle: false,
-      enableArticleBottom: false,
-      enableSidebar: false,
-      enableHomepage: false,
-      adsTxtContent: '# Masukkan ID penayang Google AdSense terverifikasi Anda di sini.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
+    if (!existingSeo.exists()) {
+      batch.set(doc(db, 'seoSettings', 'config'), {
+        id: 'config',
+        defaultTitle: 'SAPA TECH – Jelajahi Kreativitas. Kuasai Skill Digital.',
+        defaultDescription:
+          'Temukan tutorial desain grafis praktis, panduan Adobe Photoshop, inspirasi kreatif, alat AI, aset gratis, dan template digital premium.',
+        defaultOgImage: ASSETS.hero,
+        twitterHandle: '',
+        robotsAllowAll: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
-  const seoRef = doc(db, 'seoSettings', 'config');
-  const existingSeo = await getDoc(seoRef);
-  if (!existingSeo.exists()) {
-    batch.set(seoRef, {
-      id: 'config',
-      defaultTitle: 'SAPA TECH – Jelajahi Kreativitas. Kuasai Skill Digital.',
-      defaultDescription:
-        'Temukan tutorial desain grafis praktis, panduan Adobe Photoshop, inspirasi kreatif, alat AI, aset gratis, dan template digital premium.',
-      defaultOgImage: ASSETS.hero,
-      twitterHandle: '',
-      robotsAllowAll: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  try {
     await batch.commit();
 
-    // Second batch: 15 Draft Articles + Starter Products
+    // Batch kedua: tambahkan hanya draf artikel & produk awal yang belum ada
     const contentBatch = writeBatch(db);
+    let contentWrites = 0;
+
     for (const article of INITIAL_DRAFT_ARTICLES) {
-      contentBatch.set(
-        doc(db, 'articles', article.id),
-        {
-          ...article,
-          authorId: 'author-sapa-editorial',
-          authorUid: adminUid,
-          authorName: adminName || 'Redaksi SAPA TECH',
-          status: 'draft', // Always starts as draft per requirements
-          featured: article.id === 'draft-01-poster-photoshop' || article.id === 'draft-12-prinsip-layout',
-          seoTitle: `${article.title} | SAPA TECH`,
-          metaDescription: article.excerpt,
-          focusKeyword: article.tags.split(',')[0].trim(),
-          canonicalUrl: `https://sapatech.cloud/tutorials/${article.slug}`,
-          viewCount: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
+      if (existingArticleIds.has(article.id)) continue;
+      contentBatch.set(doc(db, 'articles', article.id), {
+        ...article,
+        authorId: 'author-sapa-editorial',
+        authorUid: adminUid,
+        authorName: adminName || 'Redaksi SAPA TECH',
+        status: 'draft', // Selalu mulai sebagai draf
+        featured: article.id === 'draft-01-poster-photoshop' || article.id === 'draft-12-prinsip-layout',
+        seoTitle: `${article.title} | SAPA TECH`,
+        metaDescription: article.excerpt,
+        focusKeyword: article.tags.split(',')[0].trim(),
+        canonicalUrl: `https://sapatech.cloud/tutorials/${article.slug}`,
+        viewCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      contentWrites += 1;
     }
 
     for (const prod of INITIAL_STARTER_PRODUCTS) {
-      contentBatch.set(
-        doc(db, 'products', prod.id),
-        {
-          ...prod,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
+      if (existingProductIds.has(prod.id)) continue;
+      contentBatch.set(doc(db, 'products', prod.id), {
+        ...prod,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      contentWrites += 1;
     }
 
-    await contentBatch.commit();
+    if (contentWrites > 0) {
+      await contentBatch.commit();
+    }
 
     // Payment instructions doc (verified-user readable only)
-    const payRef = doc(db, 'siteSettings', 'payment');
-    const existingPay = await getDoc(payRef);
     if (!existingPay.exists()) {
-      await setDoc(payRef, {
+      await setDoc(doc(db, 'siteSettings', 'payment'), {
         id: 'payment',
         siteName: 'SAPA TECH',
         tagline: 'Pengaturan Pembayaran Transfer Bank Manual & QRIS',

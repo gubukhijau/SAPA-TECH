@@ -3,6 +3,7 @@ import { CheckCircle2, ExternalLink, RefreshCw, Trash2 } from 'lucide-react';
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { useToast } from '../../context/ToastContext';
+import { extractAdClientId, parseAdSenseHtml } from '../../lib/adsense';
 import { makeId, slugify } from '../../lib/utils';
 import type { AdsSettings, Category, LegalPage, SeoSettings, SiteSettings } from '../../types/models';
 
@@ -325,16 +326,19 @@ export function AdsSettingsPanel({
     setSaving(true);
     try {
       const docRef = doc(db, 'adsSettings', 'config');
+      const extractedGlobalClient = extractAdClientId(form.adClientId);
+      const cleanAdClientId = (extractedGlobalClient || form.adClientId || '').trim().slice(0, 80);
+
       const sanitizedFields = {
         id: 'config',
         enabled: Boolean(form.enabled),
         publisherId: (form.publisherId || '').trim().slice(0, 80),
-        adClientId: (form.adClientId || '').trim().slice(0, 80),
-        slotArticleTop: (form.slotArticleTop || '').trim().slice(0, 80),
-        slotArticleMiddle: (form.slotArticleMiddle || '').trim().slice(0, 80),
-        slotArticleBottom: (form.slotArticleBottom || '').trim().slice(0, 80),
-        slotSidebar: (form.slotSidebar || '').trim().slice(0, 80),
-        slotHomepage: (form.slotHomepage || '').trim().slice(0, 80),
+        adClientId: cleanAdClientId,
+        slotArticleTop: (form.slotArticleTop || '').trim().slice(0, 3000),
+        slotArticleMiddle: (form.slotArticleMiddle || '').trim().slice(0, 3000),
+        slotArticleBottom: (form.slotArticleBottom || '').trim().slice(0, 3000),
+        slotSidebar: (form.slotSidebar || '').trim().slice(0, 3000),
+        slotHomepage: (form.slotHomepage || '').trim().slice(0, 3000),
         enableArticleTop: Boolean(form.enableArticleTop),
         enableArticleMiddle: Boolean(form.enableArticleMiddle),
         enableArticleBottom: Boolean(form.enableArticleBottom),
@@ -479,38 +483,74 @@ export function AdsSettingsPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-extrabold mb-1">ID Publisher (pub-...)</label>
+            <label className="block text-xs font-extrabold mb-1">ID Publisher (opsional, pub-...)</label>
             <input maxLength={80} value={form.publisherId || ''} onChange={(e) => setForm({ ...form, publisherId: e.target.value })} placeholder="pub-0000000000000000" className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
           </div>
           <div>
-            <label className="block text-xs font-extrabold mb-1">ID Klien Iklan (ca-pub-...)</label>
-            <input maxLength={80} value={form.adClientId || ''} onChange={(e) => setForm({ ...form, adClientId: e.target.value })} placeholder="ca-pub-0000000000000000" className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
+            <label className="block text-xs font-extrabold mb-1">ID Klien Iklan / ca-pub (opsional jika sudah ada di kode HTML)</label>
+            <input
+              value={form.adClientId || ''}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const auto = extractAdClientId(raw);
+                setForm({ ...form, adClientId: raw.length > 80 && auto ? auto : raw });
+              }}
+              placeholder="ca-pub-0000000000000000"
+              className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]"
+            />
           </div>
         </div>
 
-        <div className="space-y-3 pt-2 border-t-2 border-dashed border-[#14141A]/25">
-          <p className="text-xs font-extrabold text-[#14141A]">Penempatan &amp; ID Slot</p>
+        <div className="space-y-4 pt-3 border-t-2 border-dashed border-[#14141A]/25">
+          <div>
+            <p className="text-xs font-extrabold text-[#14141A]">Penempatan &amp; Kode HTML Unit Iklan</p>
+            <p className="text-[11px] font-medium text-[#52525B] mt-0.5">
+              Salin lalu tempel langsung kode HTML dari Google AdSense (tag &lt;ins class=&quot;adsbygoogle&quot;...&gt; beserta &lt;script&gt;-nya). Sistem membaca atribut secara aman tanpa mengeksekusi script mentah.
+            </p>
+          </div>
           {ADS_PLACEMENTS.map((item) => {
             const enableField = `enable${item.key}` as keyof AdsSettings;
             const slotField = `slot${item.key}` as keyof AdsSettings;
+            const rawCode = String(form[slotField] || '');
+            const parsedUnit = parseAdSenseHtml(rawCode, form.adClientId);
             return (
-              <div key={item.key} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                <label className="sm:col-span-4 flex items-center gap-2 text-xs font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(form[enableField])}
-                    onChange={(e) => setForm({ ...form, [enableField]: e.target.checked })}
-                    className="accent-[#14141A]"
-                  />
-                  {item.label}
-                </label>
-                <input
-                  maxLength={80}
-                  value={String(form[slotField] || '')}
+              <div
+                key={item.key}
+                className="p-3.5 bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-xs font-extrabold text-[#14141A] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form[enableField])}
+                      onChange={(e) => setForm({ ...form, [enableField]: e.target.checked })}
+                      className="accent-[#14141A]"
+                    />
+                    {item.label}
+                  </label>
+                  <span className="text-[10px] font-mono text-[#52525B]">{rawCode.length}/3000</span>
+                </div>
+                <textarea
+                  rows={4}
+                  maxLength={3000}
+                  value={rawCode}
                   onChange={(e) => setForm({ ...form, [slotField]: e.target.value })}
-                  placeholder={`ID Slot untuk ${item.label}`}
-                  className="sm:col-span-8 px-3 py-1.5 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]"
+                  placeholder={`<ins class="adsbygoogle"\n  style="display:block"\n  data-ad-client="ca-pub-..."\n  data-ad-slot="..."\n  data-ad-format="auto"\n  data-full-width-responsive="true"></ins>`}
+                  className="w-full px-3 py-2 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#FFFDF8] focus:outline-none focus:shadow-[2px_2px_0_#4356D6]"
                 />
+                {rawCode.trim().length > 0 && (
+                  <p
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-md border border-[#14141A] inline-block ${
+                      parsedUnit.isValid
+                        ? 'bg-[#A6EE9D] text-[#14141A]'
+                        : 'bg-[#F7CE38] text-[#14141A]'
+                    }`}
+                  >
+                    {parsedUnit.isValid
+                      ? `Terdeteksi valid: ${parsedUnit.adClient} • unit ${parsedUnit.adSlot} (${parsedUnit.adFormat})`
+                      : 'Kode belum lengkap — pastikan mengandung data-ad-client & data-ad-slot dari AdSense.'}
+                  </p>
+                )}
               </div>
             );
           })}

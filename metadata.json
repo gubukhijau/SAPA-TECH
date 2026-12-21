@@ -1,0 +1,6 @@
+{
+  "name": "SAPA TECH",
+  "description": "Jelajahi Kreativitas. Kuasai Skill Digital. Platform media teknologi kreatif, tutorial Adobe Photoshop, inspirasi desain, sumber daya gratis, dan template digital premium.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

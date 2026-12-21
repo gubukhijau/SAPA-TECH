@@ -1,0 +1,345 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted marker granting super admin privileges to a verified UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Authenticated user account and private profile data.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["super_admin", "author", "customer"] },
+        "bio": { "type": "string", "maxLength": 600 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Editorial tutorial or creative article managed by CMS.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "slug": { "type": "string", "maxLength": 200, "pattern": "^[a-z0-9-]+$" },
+        "excerpt": { "type": "string", "maxLength": 500 },
+        "featuredImage": { "type": "string", "maxLength": 600 },
+        "featuredImageAlt": { "type": "string", "maxLength": 240 },
+        "body": { "type": "string", "maxLength": 120000 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 100 },
+        "tags": { "type": "string", "maxLength": 500 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published", "archived"] },
+        "featured": { "type": "boolean" },
+        "seoTitle": { "type": "string", "maxLength": 200 },
+        "metaDescription": { "type": "string", "maxLength": 360 },
+        "focusKeyword": { "type": "string", "maxLength": 120 },
+        "canonicalUrl": { "type": "string", "maxLength": 400 },
+        "readingTime": { "type": "number" },
+        "viewCount": { "type": "number" },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "scheduledFor": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "slug", "excerpt", "body", "categoryId", "authorUid", "authorName", "status", "readingTime", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Article category taxonomy item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "slug": { "type": "string", "maxLength": 120, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 400 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Tag": {
+      "title": "Tag",
+      "description": "Editorial article tag.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "slug": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "createdAt", "updatedAt"]
+    },
+    "Author": {
+      "title": "Author",
+      "description": "Public editorial author profile.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "roleTitle": { "type": "string", "maxLength": 120 },
+        "bio": { "type": "string", "maxLength": 600 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "socialUrl": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "roleTitle", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Free or premium digital design asset / template.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "slug": { "type": "string", "maxLength": 180, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "features": { "type": "string", "maxLength": 2000 },
+        "previewImage": { "type": "string", "maxLength": 600 },
+        "gallery": { "type": "string", "maxLength": 2400 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 100 },
+        "fileFormat": { "type": "string", "maxLength": 120 },
+        "compatibility": { "type": "string", "maxLength": 200 },
+        "license": { "type": "string", "maxLength": 400 },
+        "regularPrice": { "type": "number" },
+        "salePrice": { "type": "number" },
+        "isFree": { "type": "boolean" },
+        "requireLoginForFree": { "type": "boolean" },
+        "downloadCount": { "type": "number" },
+        "downloadFileRef": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "active", "archived"] },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "description", "categoryId", "fileFormat", "regularPrice", "isFree", "status", "createdAt", "updatedAt"]
+    },
+    "ProductCategory": {
+      "title": "ProductCategory",
+      "description": "Digital store product category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "slug": { "type": "string", "maxLength": 120, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 400 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order for a digital template.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "maxLength": 200 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["IDR"] },
+        "paymentMethod": { "type": "string", "enum": ["bank_transfer", "qris"] },
+        "status": { "type": "string", "enum": ["pending", "awaiting_payment", "payment_submitted", "paid", "rejected", "cancelled"] },
+        "paymentProofUrl": { "type": "string", "maxLength": 1000 },
+        "paymentNote": { "type": "string", "maxLength": 500 },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderNumber", "userId", "customerName", "customerEmail", "productId", "productName", "amount", "currency", "paymentMethod", "status", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Manual payment proof and admin verification record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["bank_transfer", "qris"] },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "proofUrl": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["submitted", "verified", "rejected"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderId", "userId", "amount", "method", "senderName", "status", "createdAt", "updatedAt"]
+    },
+    "Download": {
+      "title": "Download",
+      "description": "Digital download log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "isFree": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "productId", "productName", "isFree", "createdAt", "updatedAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "User saved articles or products.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "itemType": { "type": "string", "enum": ["article", "product"] },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemTitle": { "type": "string", "maxLength": 200 },
+        "itemSlug": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "itemType", "itemId", "itemTitle", "itemSlug", "createdAt", "updatedAt"]
+    },
+    "Newsletter": {
+      "title": "Newsletter",
+      "description": "Newsletter subscription record with explicit consent.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "consent": { "type": "boolean" },
+        "source": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "consent", "createdAt", "updatedAt"]
+    },
+    "Page": {
+      "title": "Page",
+      "description": "Editable legal or institutional page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "slug": { "type": "string", "maxLength": 120, "pattern": "^[a-z0-9-]+$" },
+        "content": { "type": "string", "maxLength": 60000 },
+        "seoDescription": { "type": "string", "maxLength": 360 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "slug", "content", "createdAt", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Platform configuration, payment instructions, and contact info.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "siteName": { "type": "string", "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 180 },
+        "domain": { "type": "string", "maxLength": 160 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "instagramUrl": { "type": "string", "maxLength": 300 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "requireLoginForFreeDownloads": { "type": "boolean" },
+        "bankName": { "type": "string", "maxLength": 100 },
+        "bankAccountNumber": { "type": "string", "maxLength": 60 },
+        "bankAccountHolder": { "type": "string", "maxLength": 120 },
+        "qrisImageUrl": { "type": "string", "maxLength": 500 },
+        "gaMeasurementId": { "type": "string", "maxLength": 60 },
+        "searchConsoleVerification": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "siteName", "tagline", "domain", "createdAt", "updatedAt"]
+    },
+    "AdsSettings": {
+      "title": "AdsSettings",
+      "description": "Configurable Google AdSense settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "enabled": { "type": "boolean" },
+        "publisherId": { "type": "string", "maxLength": 80 },
+        "adClientId": { "type": "string", "maxLength": 80 },
+        "slotArticleTop": { "type": "string", "maxLength": 80 },
+        "slotArticleMiddle": { "type": "string", "maxLength": 80 },
+        "slotArticleBottom": { "type": "string", "maxLength": 80 },
+        "slotSidebar": { "type": "string", "maxLength": 80 },
+        "slotHomepage": { "type": "string", "maxLength": 80 },
+        "enableArticleTop": { "type": "boolean" },
+        "enableArticleMiddle": { "type": "boolean" },
+        "enableArticleBottom": { "type": "boolean" },
+        "enableSidebar": { "type": "boolean" },
+        "enableHomepage": { "type": "boolean" },
+        "adsTxtContent": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "enabled", "createdAt", "updatedAt"]
+    },
+    "SeoSettings": {
+      "title": "SeoSettings",
+      "description": "Global SEO defaults and structured data metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "defaultTitle": { "type": "string", "maxLength": 160 },
+        "defaultDescription": { "type": "string", "maxLength": 320 },
+        "defaultOgImage": { "type": "string", "maxLength": 500 },
+        "twitterHandle": { "type": "string", "maxLength": 80 },
+        "robotsAllowAll": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "defaultTitle", "defaultDescription", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": "AdminMarker", "description": "Super admin UID markers." },
+    "/users/{userId}": { "schema": "User", "description": "Private user account records." },
+    "/articles/{articleId}": { "schema": "Article", "description": "Editorial tutorials and drafts." },
+    "/categories/{categoryId}": { "schema": "Category", "description": "Article categories." },
+    "/tags/{tagId}": { "schema": "Tag", "description": "Article tags." },
+    "/authors/{authorId}": { "schema": "Author", "description": "Public author profiles." },
+    "/products/{productId}": { "schema": "Product", "description": "Digital store products." },
+    "/productCategories/{categoryId}": { "schema": "ProductCategory", "description": "Digital store categories." },
+    "/orders/{orderId}": { "schema": "Order", "description": "Customer digital orders." },
+    "/payments/{paymentId}": { "schema": "Payment", "description": "Manual payment proofs." },
+    "/downloads/{downloadId}": { "schema": "Download", "description": "Download logs." },
+    "/favorites/{favoriteId}": { "schema": "Favorite", "description": "User favorites." },
+    "/newsletters/{subscriberId}": { "schema": "Newsletter", "description": "Newsletter opt-in subscribers." },
+    "/pages/{pageId}": { "schema": "Page", "description": "Editable legal pages." },
+    "/siteSettings/{settingId}": { "schema": "SiteSettings", "description": "Global site configuration." },
+    "/adsSettings/{settingId}": { "schema": "AdsSettings", "description": "Google AdSense configuration." },
+    "/seoSettings/{settingId}": { "schema": "SeoSettings", "description": "Global SEO settings." }
+  }
+}

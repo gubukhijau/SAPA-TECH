@@ -64,8 +64,36 @@ export function AdSlot({ placement }: AdSlotProps) {
 
   if (!enabledMap[placement]) return null;
 
-  const clientId = settings.adClientId || '';
-  const slotId = slotMap[placement] || '';
+  const clientId = settings.adClientId?.trim() || '';
+  const slotId = slotMap[placement]?.trim() || '';
+
+  return (
+    <AdSlotUnit
+      placement={placement}
+      clientId={clientId}
+      slotId={slotId}
+    />
+  );
+}
+
+function AdSlotUnit({
+  placement,
+  clientId,
+  slotId,
+}: {
+  placement: AdPlacement;
+  clientId: string;
+  slotId: string;
+}) {
+  useEffect(() => {
+    if (!clientId || !slotId) return;
+    try {
+      const win = window as Window & { adsbygoogle?: unknown[] };
+      (win.adsbygoogle = win.adsbygoogle || []).push({});
+    } catch {
+      // Abaikan jika diblokir oleh ad blocker atau skrip belum selesai dimuat
+    }
+  }, [clientId, slotId]);
 
   // Never simulate Google advertisements. Show container placeholder strictly in development mode.
   if (!clientId || !slotId) {

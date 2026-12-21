@@ -1,10 +1,64 @@
-import { useState, type FormEvent } from 'react';
-import { Trash2 } from 'lucide-react';
-import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { useEffect, useState, type FormEvent } from 'react';
+import { CheckCircle2, ExternalLink, RefreshCw, Trash2 } from 'lucide-react';
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { useToast } from '../../context/ToastContext';
 import { makeId, slugify } from '../../lib/utils';
 import type { AdsSettings, Category, LegalPage, SeoSettings, SiteSettings } from '../../types/models';
+
+const DEFAULT_ADS_SETTINGS: AdsSettings = {
+  id: 'config',
+  enabled: false,
+  publisherId: '',
+  adClientId: '',
+  slotArticleTop: '',
+  slotArticleMiddle: '',
+  slotArticleBottom: '',
+  slotSidebar: '',
+  slotHomepage: '',
+  enableArticleTop: false,
+  enableArticleMiddle: false,
+  enableArticleBottom: false,
+  enableSidebar: false,
+  enableHomepage: false,
+  adsTxtContent: '# Atur ID publisher Google AdSense terverifikasi Anda di sini.',
+};
+
+const ADS_PLACEMENTS: {
+  key: 'ArticleTop' | 'ArticleMiddle' | 'ArticleBottom' | 'Sidebar' | 'Homepage';
+  label: string;
+}[] = [
+  { key: 'ArticleTop', label: 'Atas Artikel' },
+  { key: 'ArticleMiddle', label: 'Tengah Artikel' },
+  { key: 'ArticleBottom', label: 'Bawah Artikel' },
+  { key: 'Sidebar', label: 'Sidebar' },
+  { key: 'Homepage', label: 'Beranda' },
+];
+
+function normalizeAdsSettings(raw?: Partial<AdsSettings> | null): AdsSettings {
+  return {
+    id: 'config',
+    enabled: Boolean(raw?.enabled),
+    publisherId: typeof raw?.publisherId === 'string' ? raw.publisherId : '',
+    adClientId: typeof raw?.adClientId === 'string' ? raw.adClientId : '',
+    slotArticleTop: typeof raw?.slotArticleTop === 'string' ? raw.slotArticleTop : '',
+    slotArticleMiddle: typeof raw?.slotArticleMiddle === 'string' ? raw.slotArticleMiddle : '',
+    slotArticleBottom: typeof raw?.slotArticleBottom === 'string' ? raw.slotArticleBottom : '',
+    slotSidebar: typeof raw?.slotSidebar === 'string' ? raw.slotSidebar : '',
+    slotHomepage: typeof raw?.slotHomepage === 'string' ? raw.slotHomepage : '',
+    enableArticleTop: Boolean(raw?.enableArticleTop),
+    enableArticleMiddle: Boolean(raw?.enableArticleMiddle),
+    enableArticleBottom: Boolean(raw?.enableArticleBottom),
+    enableSidebar: Boolean(raw?.enableSidebar),
+    enableHomepage: Boolean(raw?.enableHomepage),
+    adsTxtContent:
+      typeof raw?.adsTxtContent === 'string'
+        ? raw.adsTxtContent
+        : DEFAULT_ADS_SETTINGS.adsTxtContent,
+    createdAt: raw?.createdAt,
+    updatedAt: raw?.updatedAt,
+  };
+}
 
 export function CategoriesManager({
   categories,
@@ -206,118 +260,275 @@ export function LegalPagesEditor({
   );
 }
 
-export function AdsSettingsPanel({ initial }: { initial: AdsSettings | null }) {
+export function AdsSettingsPanel({
+  initial,
+  onSaved,
+}: {
+  initial: AdsSettings | null;
+  onSaved?: (next: AdsSettings) => void;
+}) {
   const { showToast } = useToast();
-  const [form, setForm] = useState<AdsSettings>(
-    initial || {
-      id: 'config',
-      enabled: false,
-      publisherId: '',
-      adClientId: '',
-      slotArticleTop: '',
-      slotArticleMiddle: '',
-      slotArticleBottom: '',
-      slotSidebar: '',
-      slotHomepage: '',
-      enableArticleTop: false,
-      enableArticleMiddle: false,
-      enableArticleBottom: false,
-      enableSidebar: false,
-      enableHomepage: false,
-      adsTxtContent: '# Atur ID publisher Google AdSense terverifikasi Anda di sini.',
-    },
+  const [form, setForm] = useState<AdsSettings>(() => normalizeAdsSettings(initial));
+  const [savedConfig, setSavedConfig] = useState<AdsSettings | null>(
+    initial ? normalizeAdsSettings(initial) : null,
   );
+  const [loadingLatest, setLoadingLatest] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Sinkronkan jika prop initial diperbarui dari AdminPage
+  useEffect(() => {
+    if (!initial) return;
+    const normalized = normalizeAdsSettings(initial);
+    setForm(normalized);
+    setSavedConfig(normalized);
+  }, [initial]);
+
+  const fetchLatestConfig = async (showNotice = false) => {
+    setLoadingLatest(true);
+    try {
+      const snap = await getDoc(doc(db, 'adsSettings', 'config'));
+      if (snap.exists()) {
+        const normalized = normalizeAdsSettings(snap.data() as AdsSettings);
+        setForm(normalized);
+        setSavedConfig(normalized);
+        onSaved?.(normalized);
+        if (showNotice) {
+          showToast('Konfigurasi AdSense terbaru berhasil dimuat dari Firestore.', 'success');
+        }
+      } else if (showNotice) {
+        showToast('Belum ada konfigurasi AdSense tersimpan di Firestore.', 'info');
+      }
+    } catch (err) {
+      console.error('Gagal memuat adsSettings/config:', err);
+      if (showNotice) {
+        showToast('Gagal memuat ulang konfigurasi AdSense.', 'error');
+      }
+    } finally {
+      setLoadingLatest(false);
+    }
+  };
+
+  // Selalu ambil data terbaru langsung dari adsSettings/config saat tab dibuka
+  useEffect(() => {
+    void fetchLatestConfig(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    const adsTxt = (form.adsTxtContent || '').trim();
+    if (adsTxt.length > 2000) {
+      showToast('Konten ads.txt maksimal 2.000 karakter.', 'error');
+      return;
+    }
+
     setSaving(true);
     try {
-      await setDoc(doc(db, 'adsSettings', 'config'), {
-        ...form,
+      const docRef = doc(db, 'adsSettings', 'config');
+      const sanitizedFields = {
         id: 'config',
-        createdAt: serverTimestamp(),
+        enabled: Boolean(form.enabled),
+        publisherId: (form.publisherId || '').trim().slice(0, 80),
+        adClientId: (form.adClientId || '').trim().slice(0, 80),
+        slotArticleTop: (form.slotArticleTop || '').trim().slice(0, 80),
+        slotArticleMiddle: (form.slotArticleMiddle || '').trim().slice(0, 80),
+        slotArticleBottom: (form.slotArticleBottom || '').trim().slice(0, 80),
+        slotSidebar: (form.slotSidebar || '').trim().slice(0, 80),
+        slotHomepage: (form.slotHomepage || '').trim().slice(0, 80),
+        enableArticleTop: Boolean(form.enableArticleTop),
+        enableArticleMiddle: Boolean(form.enableArticleMiddle),
+        enableArticleBottom: Boolean(form.enableArticleBottom),
+        enableSidebar: Boolean(form.enableSidebar),
+        enableHomepage: Boolean(form.enableHomepage),
+        adsTxtContent: adsTxt,
+      };
+
+      await setDoc(docRef, {
+        ...sanitizedFields,
+        createdAt: savedConfig?.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await fetch('/api/seo/ads-txt-preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: form.adsTxtContent || '# SAPA TECH ads.txt' }),
-      });
-      showToast('Pengaturan AdSense disimpan dan pratinjau /ads.txt diperbarui.', 'success');
-    } catch {
-      showToast('Gagal menyimpan pengaturan AdSense.', 'error');
+
+      // Sinkronkan pratinjau /ads.txt secara terpisah agar tidak menggagalkan penyimpanan Firestore
+      try {
+        if (sanitizedFields.adsTxtContent) {
+          await fetch('/api/seo/ads-txt-preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: sanitizedFields.adsTxtContent }),
+          });
+        }
+      } catch (previewErr) {
+        console.warn('Gagal menyinkronkan pratinjau /ads.txt:', previewErr);
+      }
+
+      // Ambil ulang dokumen dari Firestore untuk memastikan data yang tampil 100% sesuai tersimpan
+      const freshSnap = await getDoc(docRef);
+      const nextSaved = freshSnap.exists()
+        ? normalizeAdsSettings(freshSnap.data() as AdsSettings)
+        : normalizeAdsSettings({ ...sanitizedFields, updatedAt: new Date().toISOString() });
+
+      setForm(nextSaved);
+      setSavedConfig(nextSaved);
+      onSaved?.(nextSaved);
+      showToast('Konfigurasi Google AdSense berhasil disimpan dan dimuat ulang.', 'success');
+    } catch (err) {
+      console.error('Gagal menyimpan adsSettings/config:', err);
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: unknown }).code) : '';
+      showToast(
+        code === 'permission-denied'
+          ? 'Akses ditolak saat menyimpan. Pastikan akun Super Admin sudah terverifikasi.'
+          : 'Gagal menyimpan pengaturan AdSense. Periksa kembali isian form.',
+        'error',
+      );
     } finally {
       setSaving(false);
     }
   };
 
+  const activePlacements = savedConfig
+    ? ADS_PLACEMENTS.filter((item) => Boolean(savedConfig[`enable${item.key}` as keyof AdsSettings]))
+    : [];
+
   return (
-    <form onSubmit={handleSave} className="nb-panel bg-[#FFFDF8] p-6 space-y-5 max-w-3xl">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b-2 border-dashed border-[#14141A]/25">
-        <div>
-          <h3 className="font-display text-lg font-extrabold text-[#14141A]">Konfigurasi Google AdSense</h3>
-          <p className="text-xs font-medium text-[#52525B] mt-0.5">Iklan tidak pernah ditampilkan di dalam /admin atau disimulasikan.</p>
-        </div>
-        <label className="flex items-center gap-2 text-xs font-extrabold px-3 py-1.5 bg-[#F7CE38] border-2 border-[#14141A] rounded-lg cursor-pointer">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="accent-[#14141A]" />
-          Aktifkan Iklan
-        </label>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-extrabold mb-1">ID Publisher (pub-...)</label>
-          <input value={form.publisherId || ''} onChange={(e) => setForm({ ...form, publisherId: e.target.value })} placeholder="pub-0000000000000000" className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
-        </div>
-        <div>
-          <label className="block text-xs font-extrabold mb-1">ID Klien Iklan (ca-pub-...)</label>
-          <input value={form.adClientId || ''} onChange={(e) => setForm({ ...form, adClientId: e.target.value })} placeholder="ca-pub-0000000000000000" className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
-        </div>
-      </div>
-
-      <div className="space-y-3 pt-2 border-t-2 border-dashed border-[#14141A]/25">
-        <p className="text-xs font-extrabold text-[#14141A]">Penempatan &amp; ID Slot</p>
-        {[
-          { key: 'ArticleTop', label: 'Atas Artikel' },
-          { key: 'ArticleMiddle', label: 'Tengah Artikel' },
-          { key: 'ArticleBottom', label: 'Bawah Artikel' },
-          { key: 'Sidebar', label: 'Sidebar' },
-          { key: 'Homepage', label: 'Beranda' },
-        ].map((item) => {
-          const enableField = `enable${item.key}` as keyof AdsSettings;
-          const slotField = `slot${item.key}` as keyof AdsSettings;
-          return (
-            <div key={item.key} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-              <label className="sm:col-span-4 flex items-center gap-2 text-xs font-bold">
-                <input
-                  type="checkbox"
-                  checked={Boolean(form[enableField])}
-                  onChange={(e) => setForm({ ...form, [enableField]: e.target.checked })}
-                  className="accent-[#14141A]"
-                />
-                {item.label}
-              </label>
-              <input
-                value={String(form[slotField] || '')}
-                onChange={(e) => setForm({ ...form, [slotField]: e.target.value })}
-                placeholder={`ID Slot untuk ${item.label}`}
-                className="sm:col-span-8 px-3 py-1.5 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]"
-              />
+    <div className="space-y-6 max-w-3xl">
+      {/* Ringkasan Konfigurasi Tersimpan */}
+      <div className={`nb-panel p-5 sm:p-6 ${savedConfig ? 'bg-[#A6EE9D]' : 'bg-[#F7CE38]'}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-[#14141A] shrink-0 mt-0.5" />
+            <div>
+              <h3 className="font-display text-base font-extrabold text-[#14141A]">
+                {savedConfig ? 'Konfigurasi Tersimpan di Firestore' : 'Belum Ada Konfigurasi Tersimpan'}
+              </h3>
+              <p className="text-xs font-medium text-[#14141A]/80 mt-0.5">
+                {savedConfig
+                  ? 'Data di bawah dibaca langsung dari dokumen adsSettings/config.'
+                  : 'Isi formulir di bawah lalu klik Simpan Pengaturan AdSense.'}
+              </p>
             </div>
-          );
-        })}
+          </div>
+          <button
+            type="button"
+            onClick={() => void fetchLatestConfig(true)}
+            disabled={loadingLatest}
+            className="nb-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#FFFDF8] text-[#14141A] disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingLatest ? 'animate-spin' : ''}`} />
+            {loadingLatest ? 'Memuat...' : 'Muat Ulang'}
+          </button>
+        </div>
+
+        {savedConfig && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-[#FFFDF8] border-2 border-[#14141A] rounded-xl p-4">
+            <div>
+              <span className="font-bold text-[#52525B] block">Status Iklan Global</span>
+              <span className={`inline-block mt-1 px-2 py-0.5 font-extrabold border border-[#14141A] rounded-md ${savedConfig.enabled ? 'bg-[#A6EE9D]' : 'bg-[#F5F0E6]'}`}>
+                {savedConfig.enabled ? 'AKTIF' : 'NONAKTIF'}
+              </span>
+            </div>
+            <div>
+              <span className="font-bold text-[#52525B] block">Slot Aktif</span>
+              <span className="font-bold text-[#14141A] mt-1 block">
+                {activePlacements.length > 0
+                  ? activePlacements.map((p) => p.label).join(', ')
+                  : 'Belum ada penempatan diaktifkan'}
+              </span>
+            </div>
+            <div>
+              <span className="font-bold text-[#52525B] block">ID Publisher</span>
+              <span className="font-mono font-bold text-[#14141A] mt-0.5 block break-all">
+                {savedConfig.publisherId || '-'}
+              </span>
+            </div>
+            <div>
+              <span className="font-bold text-[#52525B] block">ID Klien Iklan</span>
+              <span className="font-mono font-bold text-[#14141A] mt-0.5 block break-all">
+                {savedConfig.adClientId || '-'}
+              </span>
+            </div>
+            <div className="sm:col-span-2 pt-2 border-t border-dashed border-[#14141A]/20 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[11px] text-[#52525B] truncate max-w-full">
+                ads.txt: {savedConfig.adsTxtContent ? savedConfig.adsTxtContent.split('\n')[0] : '(kosong)'}
+              </span>
+              <a
+                href="/ads.txt"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold text-[#4356D6] hover:underline shrink-0"
+              >
+                Buka /ads.txt
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div>
-        <label className="block text-xs font-extrabold mb-1">Konten ads.txt (disajikan di /ads.txt)</label>
-        <textarea rows={3} value={form.adsTxtContent || ''} onChange={(e) => setForm({ ...form, adsTxtContent: e.target.value })} className="w-full px-3 py-2 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
-      </div>
+      <form onSubmit={handleSave} className="nb-panel bg-[#FFFDF8] p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b-2 border-dashed border-[#14141A]/25">
+          <div>
+            <h3 className="font-display text-lg font-extrabold text-[#14141A]">Konfigurasi Google AdSense</h3>
+            <p className="text-xs font-medium text-[#52525B] mt-0.5">Iklan tidak pernah ditampilkan di dalam /admin atau disimulasikan.</p>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-extrabold px-3 py-1.5 bg-[#F7CE38] border-2 border-[#14141A] rounded-lg cursor-pointer">
+            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="accent-[#14141A]" />
+            Aktifkan Iklan
+          </label>
+        </div>
 
-      <button type="submit" disabled={saving} className="nb-btn px-5 py-2.5 text-xs font-bold bg-[#27B0DF] text-[#14141A] disabled:opacity-60">
-        {saving ? 'Menyimpan...' : 'Simpan Pengaturan AdSense'}
-      </button>
-    </form>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-extrabold mb-1">ID Publisher (pub-...)</label>
+            <input maxLength={80} value={form.publisherId || ''} onChange={(e) => setForm({ ...form, publisherId: e.target.value })} placeholder="pub-0000000000000000" className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
+          </div>
+          <div>
+            <label className="block text-xs font-extrabold mb-1">ID Klien Iklan (ca-pub-...)</label>
+            <input maxLength={80} value={form.adClientId || ''} onChange={(e) => setForm({ ...form, adClientId: e.target.value })} placeholder="ca-pub-0000000000000000" className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
+          </div>
+        </div>
+
+        <div className="space-y-3 pt-2 border-t-2 border-dashed border-[#14141A]/25">
+          <p className="text-xs font-extrabold text-[#14141A]">Penempatan &amp; ID Slot</p>
+          {ADS_PLACEMENTS.map((item) => {
+            const enableField = `enable${item.key}` as keyof AdsSettings;
+            const slotField = `slot${item.key}` as keyof AdsSettings;
+            return (
+              <div key={item.key} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                <label className="sm:col-span-4 flex items-center gap-2 text-xs font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form[enableField])}
+                    onChange={(e) => setForm({ ...form, [enableField]: e.target.checked })}
+                    className="accent-[#14141A]"
+                  />
+                  {item.label}
+                </label>
+                <input
+                  maxLength={80}
+                  value={String(form[slotField] || '')}
+                  onChange={(e) => setForm({ ...form, [slotField]: e.target.value })}
+                  placeholder={`ID Slot untuk ${item.label}`}
+                  className="sm:col-span-8 px-3 py-1.5 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]"
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="block text-xs font-extrabold">Konten ads.txt (disajikan di /ads.txt)</label>
+            <span className="text-[11px] font-mono text-[#52525B]">{(form.adsTxtContent || '').length}/2000</span>
+          </div>
+          <textarea maxLength={2000} rows={3} value={form.adsTxtContent || ''} onChange={(e) => setForm({ ...form, adsTxtContent: e.target.value })} className="w-full px-3 py-2 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]" />
+        </div>
+
+        <button type="submit" disabled={saving} className="nb-btn px-5 py-2.5 text-xs font-bold bg-[#27B0DF] text-[#14141A] disabled:opacity-60">
+          {saving ? 'Menyimpan...' : 'Simpan Pengaturan AdSense'}
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -325,10 +536,12 @@ export function GeneralSettingsPanel({
   site,
   payment,
   seo,
+  onSaved,
 }: {
   site: SiteSettings | null;
   payment: SiteSettings | null;
   seo: SeoSettings | null;
+  onSaved?: (next: { site: SiteSettings; payment: SiteSettings; seo: SeoSettings }) => void;
 }) {
   const { showToast } = useToast();
   const [general, setGeneral] = useState<SiteSettings>(
@@ -372,32 +585,80 @@ export function GeneralSettingsPanel({
   );
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    if (site) setGeneral(site);
+  }, [site]);
+
+  useEffect(() => {
+    if (payment) setPay(payment);
+  }, [payment]);
+
+  useEffect(() => {
+    if (seo) setSeoForm(seo);
+  }, [seo]);
+
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
+      const cleanGeneral: SiteSettings = {
+        id: 'general',
+        siteName: (general.siteName || 'SAPA TECH').trim().slice(0, 80),
+        tagline: (general.tagline || 'Jelajahi Kreativitas. Kuasai Skill Digital.').trim().slice(0, 180),
+        domain: (general.domain || 'https://sapatech.cloud').trim().slice(0, 160),
+        contactEmail: (general.contactEmail || '').trim().slice(0, 200),
+        instagramUrl: (general.instagramUrl || '').trim().slice(0, 300),
+        youtubeUrl: (general.youtubeUrl || '').trim().slice(0, 300),
+        requireLoginForFreeDownloads: Boolean(general.requireLoginForFreeDownloads),
+        gaMeasurementId: (general.gaMeasurementId || '').trim().slice(0, 60),
+        searchConsoleVerification: (general.searchConsoleVerification || '').trim().slice(0, 120),
+      };
+
+      const cleanPay: SiteSettings = {
+        id: 'payment',
+        siteName: (pay.siteName || 'SAPA TECH').trim().slice(0, 80),
+        tagline: (pay.tagline || 'Pengaturan Pembayaran Manual').trim().slice(0, 180),
+        domain: (pay.domain || 'https://sapatech.cloud').trim().slice(0, 160),
+        bankName: (pay.bankName || '').trim().slice(0, 100),
+        bankAccountNumber: (pay.bankAccountNumber || '').trim().slice(0, 60),
+        bankAccountHolder: (pay.bankAccountHolder || '').trim().slice(0, 120),
+        qrisImageUrl: (pay.qrisImageUrl || '').trim().slice(0, 500),
+      };
+
+      const cleanSeo: SeoSettings = {
+        id: 'config',
+        defaultTitle: (seoForm.defaultTitle || '').trim().slice(0, 160),
+        defaultDescription: (seoForm.defaultDescription || '').trim().slice(0, 320),
+        defaultOgImage: (seoForm.defaultOgImage || '').trim().slice(0, 500),
+        twitterHandle: (seoForm.twitterHandle || '').trim().slice(0, 80),
+        robotsAllowAll: seoForm.robotsAllowAll !== false,
+      };
+
       await Promise.all([
         setDoc(doc(db, 'siteSettings', 'general'), {
-          ...general,
-          id: 'general',
-          createdAt: serverTimestamp(),
+          ...cleanGeneral,
+          createdAt: site?.createdAt || serverTimestamp(),
           updatedAt: serverTimestamp(),
         }),
         setDoc(doc(db, 'siteSettings', 'payment'), {
-          ...pay,
-          id: 'payment',
-          createdAt: serverTimestamp(),
+          ...cleanPay,
+          createdAt: payment?.createdAt || serverTimestamp(),
           updatedAt: serverTimestamp(),
         }),
         setDoc(doc(db, 'seoSettings', 'config'), {
-          ...seoForm,
-          id: 'config',
-          createdAt: serverTimestamp(),
+          ...cleanSeo,
+          createdAt: seo?.createdAt || serverTimestamp(),
           updatedAt: serverTimestamp(),
         }),
       ]);
+
+      setGeneral(cleanGeneral);
+      setPay(cleanPay);
+      setSeoForm(cleanSeo);
+      onSaved?.({ site: cleanGeneral, payment: cleanPay, seo: cleanSeo });
       showToast('Pengaturan situs, pembayaran, dan SEO berhasil disimpan.', 'success');
-    } catch {
+    } catch (err) {
+      console.error('Gagal menyimpan pengaturan:', err);
       showToast('Gagal menyimpan pengaturan.', 'error');
     } finally {
       setSaving(false);

@@ -147,7 +147,7 @@ export function AdminPage() {
           payDoc,
           adsDoc,
           seoDoc,
-        ] = await Promise.all([
+        ] = await Promise.allSettled([
           getDocs(query(collection(db, 'articles'), limit(100))),
           getDocs(query(collection(db, 'products'), limit(100))),
           getDocs(query(collection(db, 'productCategories'), limit(40))),
@@ -162,20 +162,29 @@ export function AdminPage() {
           getDoc(doc(db, 'seoSettings', 'config')),
         ]);
 
-        setArticles(artSnap.docs.map((d) => d.data() as Article));
-        setProducts(prodSnap.docs.map((d) => d.data() as Product));
-        setProductCats(
-          pcatSnap.docs.map((d) => d.data() as ProductCategory).sort((a, b) => a.sortOrder - b.sortOrder),
-        );
-        setOrders(ordSnap.docs.map((d) => d.data() as Order));
-        setDownloads(dlSnap.docs.map((d) => d.data() as DownloadRecord));
-        setUsers(usrSnap.docs.map((d) => d.data() as UserProfile));
-        setPages(pgSnap.docs.map((d) => d.data() as LegalPage));
-        setSubscribers(subSnap.docs.map((d) => d.data() as NewsletterSubscriber));
-        if (genDoc.exists()) setSiteSettings(genDoc.data() as SiteSettings);
-        if (payDoc.exists()) setPaymentSettings(payDoc.data() as SiteSettings);
-        if (adsDoc.exists()) setAdsSettings(adsDoc.data() as AdsSettings);
-        if (seoDoc.exists()) setSeoSettings(seoDoc.data() as SeoSettings);
+        if (artSnap.status === 'fulfilled') setArticles(artSnap.value.docs.map((d) => d.data() as Article));
+        if (prodSnap.status === 'fulfilled') setProducts(prodSnap.value.docs.map((d) => d.data() as Product));
+        if (pcatSnap.status === 'fulfilled') {
+          setProductCats(
+            pcatSnap.value.docs.map((d) => d.data() as ProductCategory).sort((a, b) => a.sortOrder - b.sortOrder),
+          );
+        }
+        if (ordSnap.status === 'fulfilled') setOrders(ordSnap.value.docs.map((d) => d.data() as Order));
+        if (dlSnap.status === 'fulfilled') setDownloads(dlSnap.value.docs.map((d) => d.data() as DownloadRecord));
+        if (usrSnap.status === 'fulfilled') setUsers(usrSnap.value.docs.map((d) => d.data() as UserProfile));
+        if (pgSnap.status === 'fulfilled') setPages(pgSnap.value.docs.map((d) => d.data() as LegalPage));
+        if (subSnap.status === 'fulfilled') setSubscribers(subSnap.value.docs.map((d) => d.data() as NewsletterSubscriber));
+        if (genDoc.status === 'fulfilled' && genDoc.value.exists()) setSiteSettings(genDoc.value.data() as SiteSettings);
+        if (payDoc.status === 'fulfilled' && payDoc.value.exists()) setPaymentSettings(payDoc.value.data() as SiteSettings);
+        if (adsDoc.status === 'fulfilled' && adsDoc.value.exists()) setAdsSettings(adsDoc.value.data() as AdsSettings);
+        if (seoDoc.status === 'fulfilled' && seoDoc.value.exists()) setSeoSettings(seoDoc.value.data() as SeoSettings);
+
+        const failedCount = [
+          artSnap, prodSnap, pcatSnap, ordSnap, dlSnap, usrSnap, pgSnap, subSnap, genDoc, payDoc, adsDoc, seoDoc,
+        ].filter((r) => r.status === 'rejected').length;
+        if (failedCount > 0) {
+          showToast('Sebagian data admin gagal dimuat. Periksa izin akses.', 'error');
+        }
       } else {
         const ownArts = await getDocs(
           query(collection(db, 'articles'), where('authorUid', '==', user.uid), limit(50)),
@@ -806,7 +815,9 @@ export function AdminPage() {
               </div>
             )}
 
-            {tab === 'ads' && isAdmin && <AdsSettingsPanel initial={adsSettings} />}
+            {tab === 'ads' && isAdmin && (
+              <AdsSettingsPanel initial={adsSettings} onSaved={setAdsSettings} />
+            )}
 
             {tab === 'newsletter' && isAdmin && (
               <div className="nb-panel bg-[#FFFDF8] overflow-x-auto">
@@ -840,6 +851,11 @@ export function AdminPage() {
                 site={siteSettings}
                 payment={paymentSettings}
                 seo={seoSettings}
+                onSaved={({ site, payment, seo }) => {
+                  setSiteSettings(site);
+                  setPaymentSettings(payment);
+                  setSeoSettings(seo);
+                }}
               />
             )}
           </>

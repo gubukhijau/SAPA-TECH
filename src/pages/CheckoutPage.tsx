@@ -299,20 +299,45 @@ export function CheckoutPage() {
           .slice(2, 6)
           .toUpperCase()}`;
         const amount = getEffectivePrice(product.regularPrice, product.salePrice);
+        const cleanName = customerName.trim().slice(0, 120);
+        const cleanEmail = customerEmail.trim().slice(0, 200);
+        const cleanPhone = customerPhone.trim().slice(0, 40);
+
+        const txResp = await fetch('/api/midtrans/transaction', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId,
+            orderNumber,
+            productId: product.id,
+            customerName: cleanName,
+            customerEmail: cleanEmail,
+            customerPhone: cleanPhone,
+          }),
+        });
+        const txData = await txResp.json().catch(() => ({}));
+        if (!txResp.ok || !txData?.token) {
+          throw new Error(txData?.error || 'Gagal membuat transaksi Midtrans Snap.');
+        }
+
+        activeToken = String(txData.token).slice(0, 200);
+        activeRedirect = String(txData.redirectUrl || '').slice(0, 600);
 
         const payload: Order = {
           id: orderId,
           orderNumber,
           userId: user.uid,
-          customerName: customerName.trim().slice(0, 120),
-          customerEmail: customerEmail.trim().slice(0, 200),
-          customerPhone: customerPhone.trim().slice(0, 40),
+          customerName: cleanName,
+          customerEmail: cleanEmail,
+          customerPhone: cleanPhone,
           productId: product.id,
           productName: product.name.slice(0, 160),
           amount,
           currency: 'IDR',
           paymentMethod: 'midtrans',
           status: 'awaiting_payment',
+          midtransToken: activeToken,
+          ...(activeRedirect ? { midtransRedirectUrl: activeRedirect } : {}),
         };
 
         await setDoc(doc(db, 'orders', orderId), {
@@ -323,9 +348,9 @@ export function CheckoutPage() {
 
         activeOrder = payload;
         setCreatedOrder(payload);
-      }
-
-      if (!activeToken) {
+        setSnapToken(activeToken);
+        setRedirectUrl(activeRedirect);
+      } else if (!activeToken) {
         const txResp = await fetch('/api/midtrans/transaction', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -346,8 +371,8 @@ export function CheckoutPage() {
           }
           throw new Error(errMsg);
         }
-        activeToken = String(txData.token);
-        activeRedirect = String(txData.redirectUrl || '');
+        activeToken = String(txData.token).slice(0, 200);
+        activeRedirect = String(txData.redirectUrl || '').slice(0, 600);
         setSnapToken(activeToken);
         setRedirectUrl(activeRedirect);
       }

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Bookmark,
+  CreditCard,
   Download,
+  ExternalLink,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -42,6 +44,19 @@ function formatWhatsAppDigits(raw?: string): string {
   return digits;
 }
 
+function isSafeMidtransUrl(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'app.midtrans.com' || parsed.hostname === 'app.sandbox.midtrans.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function AccountPage() {
   const { user, profile, role, isAdmin, authReady, logout, refreshProfile } = useAuth();
   const { brand } = useSiteBrand();
@@ -55,6 +70,8 @@ export function AccountPage() {
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [resumingOrderId, setResumingOrderId] = useState('');
+  const [generatedPayUrls, setGeneratedPayUrls] = useState<Record<string, string>>({});
 
   useEffect(() => {
     updatePageMeta({
@@ -173,35 +190,93 @@ export function AccountPage() {
     role === 'super_admin' ? 'Super Admin' : role === 'author' ? 'Penulis' : 'Pelanggan';
   const adminWaDigits = formatWhatsAppDigits(brand.whatsappNumber);
 
+  const getOrderPaymentUrl = (ord: Order): string => {
+    const candidate = ord.midtransRedirectUrl || generatedPayUrls[ord.id] || '';
+    return isSafeMidtransUrl(candidate) ? candidate : '';
+  };
+
+  const handleResumePayment = async (ord: Order) => {
+    const existingUrl = getOrderPaymentUrl(ord);
+    if (existingUrl) {
+      window.location.assign(existingUrl);
+      return;
+    }
+
+    setResumingOrderId(ord.id);
+    try {
+      const txResp = await fetch('/api/midtrans/transaction', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: ord.id,
+          orderNumber: ord.orderNumber,
+          productId: ord.productId,
+          customerName: ord.customerName || profile?.displayName || user.displayName || 'Pelanggan',
+          customerEmail: ord.customerEmail || user.email || '',
+          customerPhone: ord.customerPhone || '',
+        }),
+      });
+      const txData = await txResp.json().catch(() => ({}));
+      const nextUrl = String(txData?.redirectUrl || '');
+      if (txResp.ok && isSafeMidtransUrl(nextUrl)) {
+        setGeneratedPayUrls((prev) => ({ ...prev, [ord.id]: nextUrl }));
+        window.location.assign(nextUrl);
+        return;
+      }
+
+      const errMsg = String(txData?.error || '');
+      if (/already been taken/i.test(errMsg)) {
+        const statusResp = await fetch(
+          `/api/midtrans/status?orderId=${encodeURIComponent(ord.orderNumber)}`,
+        );
+        const statusData = await statusResp.json().catch(() => null);
+        if (statusResp.ok && statusData?.isPaid) {
+          navigate(`/payment/success?order_id=${encodeURIComponent(ord.orderNumber)}`);
+          return;
+        }
+        navigate(`/payment/finish?order_id=${encodeURIComponent(ord.orderNumber)}`);
+        return;
+      }
+
+      showToast(errMsg || 'Link pembayaran belum tersedia untuk pesanan ini.', 'error');
+    } catch {
+      showToast('Gagal membuka link pembayaran Midtrans.', 'error');
+    } finally {
+      setResumingOrderId('');
+    }
+  };
+
   const buildOrderWaUrl = (ord?: Order): string => {
     if (adminWaDigits.length < 8) return '';
     const buyerName = ord?.customerName || profile?.displayName || user.displayName || 'Pelanggan';
     const buyerEmail = ord?.customerEmail || user.email || '-';
     const lines = ord
       ? [
-          `Halo Admin ${brand.siteName || 'SAPA TECH'}, saya ingin mengonfirmasi pembelian produk digital:`,
+          `Halo Admin ${brand.siteName || 'SAPA TECH'}, saya ingin menanyakan pesanan yang sudah dibayar:`,
           '',
           `No. Pesanan: ${ord.orderNumber}`,
           `Produk: ${ord.productName}`,
           `Total: ${formatIDR(ord.amount)}`,
-          `Metode: ${ord.paymentMethod === 'midtrans' ? 'Midtrans' : ord.paymentMethod === 'qris' ? 'QRIS' : 'Transfer Bank'}`,
+          `Status: Lunas`,
           `Nama: ${buyerName}`,
           `Email: ${buyerEmail}`,
           '',
-          'Mohon bantuannya untuk verifikasi pembayaran. Terima kasih.',
+          'Mohon bantuannya terkait akses produk. Terima kasih.',
         ]
       : [
-          `Halo Admin ${brand.siteName || 'SAPA TECH'}, saya ingin mengonfirmasi pembelian produk digital.`,
+          `Halo Admin ${brand.siteName || 'SAPA TECH'}, saya butuh bantuan terkait pesanan produk digital.`,
           `Nama: ${buyerName}`,
           `Email: ${buyerEmail}`,
           '',
-          'Mohon bantuannya untuk proses verifikasi. Terima kasih.',
+          'Mohon bantuannya. Terima kasih.',
         ];
     return `https://wa.me/${adminWaDigits}?text=${encodeURIComponent(lines.join('\n'))}`;
   };
 
   const pendingOrder = orders.find((o) => o.status !== 'paid');
-  const generalConfirmWaUrl = buildOrderWaUrl(pendingOrder);
+  const paidOrder = orders.find((o) => o.status === 'paid');
+  const pendingHeaderUrl = pendingOrder ? getOrderPaymentUrl(pendingOrder) : '';
+  const contactAdminWaUrl = buildOrderWaUrl(paidOrder);
 
   return (
     <div className="relative bg-[#F5F0E6] min-h-[75vh] text-[#14141A] overflow-x-clip">
@@ -328,15 +403,39 @@ export function AccountPage() {
                   <h2 className="font-display text-xl font-extrabold text-[#14141A]">Pesanan Saya</h2>
                 </div>
 
-                {generalConfirmWaUrl ? (
+                {pendingOrder ? (
+                  pendingHeaderUrl ? (
+                    <a
+                      href={pendingHeaderUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] whitespace-nowrap"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Lanjutkan Pembayaran
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={resumingOrderId === pendingOrder.id}
+                      onClick={() => void handleResumePayment(pendingOrder)}
+                      className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] whitespace-nowrap disabled:opacity-60"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      {resumingOrderId === pendingOrder.id
+                        ? 'Membuka...'
+                        : 'Lanjutkan Pembayaran'}
+                    </button>
+                  )
+                ) : contactAdminWaUrl ? (
                   <a
-                    href={generalConfirmWaUrl}
+                    href={contactAdminWaUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#A6EE9D] text-[#14141A] whitespace-nowrap"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    Konfirmasi Pembelian
+                    Hubungi Admin
                   </a>
                 ) : (
                   <button
@@ -350,7 +449,7 @@ export function AccountPage() {
                     className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#F5F0E6] text-[#14141A] whitespace-nowrap"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    Konfirmasi Pembelian
+                    Hubungi Admin
                   </button>
                 )}
               </div>
@@ -412,37 +511,62 @@ export function AccountPage() {
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
                             {ord.status === 'paid' ? (
-                              <button
-                                type="button"
-                                onClick={() => handleAuthorizedDownload(ord)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold bg-[#A6EE9D] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                                Unduh
-                              </button>
-                            ) : buildOrderWaUrl(ord) ? (
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAuthorizedDownload(ord)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold bg-[#A6EE9D] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  Unduh
+                                </button>
+                                {buildOrderWaUrl(ord) ? (
+                                  <a
+                                    href={buildOrderWaUrl(ord)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#C7B9EE] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    Hubungi Admin
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      showToast(
+                                        'Nomor WhatsApp admin belum diatur. Tambahkan di Admin > Profil & Identitas.',
+                                        'info',
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold bg-[#F5F0E6] text-[#52525B] border border-[#14141A] rounded-md hover:bg-[#F7CE38] hover:text-[#14141A]"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    Hubungi Admin
+                                  </button>
+                                )}
+                              </div>
+                            ) : getOrderPaymentUrl(ord) ? (
                               <a
-                                href={buildOrderWaUrl(ord)}
+                                href={getOrderPaymentUrl(ord)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#A6EE9D] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
                               >
-                                <MessageCircle className="w-3.5 h-3.5" />
-                                Konfirmasi WA
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                Lanjutkan Pembayaran
                               </a>
                             ) : (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  showToast(
-                                    'Nomor WhatsApp admin belum diatur. Tambahkan di Admin > Profil & Identitas.',
-                                    'info',
-                                  )
-                                }
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold bg-[#F5F0E6] text-[#52525B] border border-[#14141A] rounded-md hover:bg-[#F7CE38] hover:text-[#14141A]"
+                                disabled={resumingOrderId === ord.id}
+                                onClick={() => void handleResumePayment(ord)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38] disabled:opacity-60"
                               >
-                                <MessageCircle className="w-3.5 h-3.5" />
-                                Konfirmasi WA
+                                <CreditCard className="w-3.5 h-3.5" />
+                                {resumingOrderId === ord.id
+                                  ? 'Membuka...'
+                                  : 'Lanjutkan Pembayaran'}
                               </button>
                             )}
                           </td>

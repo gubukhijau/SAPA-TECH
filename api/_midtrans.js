@@ -26,16 +26,74 @@ export function loadFirebaseConfig() {
   return null;
 }
 
+function cleanEnvValue(value) {
+  let trimmed = String(value || '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 function parseBoolEnv(value) {
   if (typeof value !== 'string') return undefined;
-  const normalized = value.trim().toLowerCase();
+  const normalized = cleanEnvValue(value).toLowerCase();
   if (normalized === 'true' || normalized === '1' || normalized === 'yes') return true;
   if (normalized === 'false' || normalized === '0' || normalized === 'no') return false;
   return undefined;
 }
 
+function detectMidtransKeyIssue(cfg) {
+  const sk = cleanEnvValue(cfg.serverKey);
+  const ck = cleanEnvValue(cfg.clientKey);
+  const isProd = Boolean(cfg.isProduction);
+
+  if (!sk) return 'missing_server_key';
+  if (!ck) return 'missing_client_key';
+
+  if (sk.startsWith('SB-Mid-client-') || sk.startsWith('Mid-client-')) {
+    return 'server_key_is_client_key';
+  }
+  if (ck.startsWith('SB-Mid-server-') || ck.startsWith('Mid-server-')) {
+    return 'client_key_is_server_key';
+  }
+  if (isProd && sk.startsWith('SB-Mid-server-')) {
+    return 'mode_mismatch_sandbox_key_in_prod';
+  }
+  if (!isProd && sk.startsWith('Mid-server-')) {
+    return 'mode_mismatch_prod_key_in_sandbox';
+  }
+  if (!sk.startsWith('SB-Mid-server-') && !sk.startsWith('Mid-server-')) {
+    return 'invalid_server_key_format';
+  }
+  return null;
+}
+
+function formatMidtransKeyIssueMessage(issue) {
+  switch (issue) {
+    case 'missing_server_key':
+      return 'MIDTRANS_SERVER_KEY belum diisi.';
+    case 'missing_client_key':
+      return 'MIDTRANS_CLIENT_KEY belum diisi.';
+    case 'server_key_is_client_key':
+      return 'Nilai MIDTRANS_SERVER_KEY berisi Client Key (diawali Mid-client- / SB-Mid-client-). Ganti dengan Server Key (diawali Mid-server- / SB-Mid-server-).';
+    case 'client_key_is_server_key':
+      return 'Nilai MIDTRANS_CLIENT_KEY berisi Server Key. Ganti dengan Client Key (diawali Mid-client- / SB-Mid-client-).';
+    case 'mode_mismatch_sandbox_key_in_prod':
+      return 'Server Key Sandbox (SB-Mid-server-...) tidak cocok dengan mode Production. Ubah ke Sandbox atau gunakan Server Key Production (Mid-server-...).';
+    case 'mode_mismatch_prod_key_in_sandbox':
+      return 'Server Key Production (Mid-server-...) tidak cocok dengan mode Sandbox. Ubah ke Production atau gunakan Server Key Sandbox (SB-Mid-server-...).';
+    case 'invalid_server_key_format':
+      return 'Format MIDTRANS_SERVER_KEY tidak valid (seharusnya diawali SB-Mid-server- untuk Sandbox atau Mid-server- untuk Production).';
+    default:
+      return null;
+  }
+}
+
 export function sanitizeHttpUrl(raw, maxLen = 300) {
-  const trimmed = String(raw || '').trim().slice(0, maxLen);
+  const trimmed = cleanEnvValue(raw).slice(0, maxLen);
   if (!trimmed) return '';
   try {
     const parsed = new URL(trimmed);
@@ -60,9 +118,9 @@ function resolveDefaultUrls(appUrl) {
 }
 
 export function getMidtransConfig() {
-  const envServerKey = (process.env.MIDTRANS_SERVER_KEY || '').trim();
-  const envClientKey = (process.env.MIDTRANS_CLIENT_KEY || '').trim();
-  const envMerchantId = (process.env.MIDTRANS_MERCHANT_ID || '').trim();
+  const envServerKey = cleanEnvValue(process.env.MIDTRANS_SERVER_KEY);
+  const envClientKey = cleanEnvValue(process.env.MIDTRANS_CLIENT_KEY);
+  const envMerchantId = cleanEnvValue(process.env.MIDTRANS_MERCHANT_ID);
   const envIsProd = parseBoolEnv(process.env.MIDTRANS_IS_PRODUCTION);
   const envEnabled = parseBoolEnv(process.env.MIDTRANS_ENABLED);
   const envAppUrl = sanitizeHttpUrl(process.env.APP_URL || '', 160);
@@ -96,9 +154,9 @@ export function getMidtransConfig() {
       appUrl: defaults.appUrl,
       enabled: Boolean(syncedConfig.enabled),
       isProduction: Boolean(syncedConfig.isProduction),
-      merchantId: String(syncedConfig.merchantId || '').trim(),
-      clientKey: String(syncedConfig.clientKey || '').trim(),
-      serverKey: String(syncedConfig.serverKey || '').trim(),
+      merchantId: cleanEnvValue(syncedConfig.merchantId),
+      clientKey: cleanEnvValue(syncedConfig.clientKey),
+      serverKey: cleanEnvValue(syncedConfig.serverKey),
       finishUrl: sanitizeHttpUrl(syncedConfig.finishUrl) || envFinishUrl || defaults.finishUrl,
       notificationUrl: sanitizeHttpUrl(syncedConfig.notificationUrl) || envNotificationUrl || defaults.notificationUrl,
       recurringUrl: sanitizeHttpUrl(syncedConfig.recurringUrl) || envRecurringUrl || defaults.recurringUrl,
@@ -125,6 +183,7 @@ export function getMidtransConfig() {
 
 export function getPublicMidtransConfig() {
   const cfg = getMidtransConfig();
+  const keyIssue = cfg.enabled ? detectMidtransKeyIssue(cfg) : null;
   return {
     appUrl: cfg.appUrl,
     enabled: Boolean(cfg.enabled && cfg.clientKey && cfg.serverKey),
@@ -133,6 +192,15 @@ export function getPublicMidtransConfig() {
     merchantId: cfg.merchantId,
     clientKey: cfg.clientKey,
     serverKeyConfigured: Boolean(cfg.serverKey),
+    serverKeyMode: cfg.serverKey.startsWith('SB-Mid-server-')
+      ? 'sandbox'
+      : cfg.serverKey.startsWith('Mid-server-')
+        ? 'production'
+        : cfg.serverKey
+          ? 'unknown'
+          : 'none',
+    keyIssue,
+    keyIssueMessage: formatMidtransKeyIssueMessage(keyIssue),
     finishUrl: cfg.finishUrl,
     notificationUrl: cfg.notificationUrl,
     recurringUrl: cfg.recurringUrl,
@@ -151,9 +219,9 @@ export function setSyncedMidtransConfig(next) {
     appUrl: defaults.appUrl,
     enabled: Boolean(next?.enabled),
     isProduction: Boolean(next?.isProduction),
-    merchantId: String(next?.merchantId || '').trim().slice(0, 100),
-    clientKey: String(next?.clientKey || '').trim().slice(0, 160),
-    serverKey: String(next?.serverKey || '').trim().slice(0, 160),
+    merchantId: cleanEnvValue(next?.merchantId).slice(0, 100),
+    clientKey: cleanEnvValue(next?.clientKey).slice(0, 160),
+    serverKey: cleanEnvValue(next?.serverKey).slice(0, 160),
     finishUrl: sanitizeHttpUrl(next?.finishUrl || '', 300) || defaults.finishUrl,
     notificationUrl: sanitizeHttpUrl(next?.notificationUrl || '', 300) || defaults.notificationUrl,
     recurringUrl: sanitizeHttpUrl(next?.recurringUrl || '', 300) || defaults.recurringUrl,
@@ -175,7 +243,7 @@ export function getMidtransEndpoints(isProduction) {
 }
 
 export function makeMidtransAuthHeader(serverKey) {
-  const encoded = Buffer.from(`${serverKey}:`).toString('base64');
+  const encoded = Buffer.from(`${cleanEnvValue(serverKey)}:`).toString('base64');
   return `Basic ${encoded}`;
 }
 
@@ -209,7 +277,7 @@ export function verifyMidtransSignature({ orderId, statusCode, grossAmount, sign
   }
   const expectedHex = crypto
     .createHash('sha512')
-    .update(`${orderId}${statusCode}${grossAmount}${serverKey}`)
+    .update(`${orderId}${statusCode}${grossAmount}${cleanEnvValue(serverKey)}`)
     .digest('hex');
 
   return safeCompareHex(signatureKey, expectedHex);
@@ -221,7 +289,7 @@ export function verifyMidtransAccountLinkingSignature({ accountId, accountStatus
   }
   const expectedHex = crypto
     .createHash('sha512')
-    .update(`${accountId}${accountStatus}${serverKey}`)
+    .update(`${accountId}${accountStatus}${cleanEnvValue(serverKey)}`)
     .digest('hex');
 
   return safeCompareHex(signatureKey, expectedHex);
@@ -305,8 +373,8 @@ export async function fetchAuthoritativeProduct(productId) {
   )}/documents/products/${encodeURIComponent(productId)}`;
 
   const resp = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (resp.status === 404) {
-    return { ok: false, status: 404, error: 'Produk tidak ditemukan atau belum aktif.' };
+  if (resp.status === 404 || resp.status === 403) {
+    return { ok: false, status: 404, error: 'Produk tidak ditemukan atau belum berstatus aktif.' };
   }
   if (!resp.ok) {
     return { ok: false, status: 502, error: 'Gagal memverifikasi data produk.' };
@@ -335,6 +403,33 @@ export async function fetchAuthoritativeProduct(productId) {
   return { ok: true, product: { id: productId, name, amount } };
 }
 
+function normalizeSnapError(status, rawText, parsed, cfg) {
+  const keyIssueMsg = formatMidtransKeyIssueMessage(detectMidtransKeyIssue(cfg));
+  if (status === 401) {
+    if (keyIssueMsg) return `Autentikasi Midtrans ditolak (401): ${keyIssueMsg}`;
+    return `Autentikasi Midtrans ditolak (401): Server Key ${
+      cfg.isProduction ? 'Production' : 'Sandbox'
+    } tidak valid atau tidak sesuai dengan akun Midtrans Anda.`;
+  }
+
+  if (Array.isArray(parsed?.error_messages) && parsed.error_messages.length > 0) {
+    return parsed.error_messages.join(' ');
+  }
+  if (typeof parsed?.message === 'string' && parsed.message.trim()) {
+    return parsed.message.trim();
+  }
+  if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+    return `Midtrans error (${status}): ${parsed.error.trim()}`;
+  }
+  if (typeof parsed?.status_message === 'string' && parsed.status_message.trim()) {
+    return parsed.status_message.trim();
+  }
+  const snippet = String(rawText || '').trim().slice(0, 180);
+  return snippet
+    ? `Gagal membuat transaksi Midtrans Snap (${status}): ${snippet}`
+    : `Gagal membuat transaksi Midtrans Snap (HTTP ${status}).`;
+}
+
 export async function createMidtransSnapTransaction(input, siteUrl) {
   const cfg = getMidtransConfig();
   if (!cfg.enabled || !cfg.serverKey || !cfg.clientKey) {
@@ -342,6 +437,15 @@ export async function createMidtransSnapTransaction(input, siteUrl) {
       ok: false,
       status: 503,
       error: 'Payment gateway Midtrans belum aktif atau Client/Server Key belum dikonfigurasi di Admin > Pengaturan.',
+    };
+  }
+
+  const keyIssueMsg = formatMidtransKeyIssueMessage(detectMidtransKeyIssue(cfg));
+  if (keyIssueMsg) {
+    return {
+      ok: false,
+      status: 400,
+      error: keyIssueMsg,
     };
   }
 
@@ -386,25 +490,38 @@ export async function createMidtransSnapTransaction(input, siteUrl) {
   };
 
   const { snapUrl } = getMidtransEndpoints(cfg.isProduction);
-  const response = await fetch(snapUrl, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      Authorization: makeMidtransAuthHeader(cfg.serverKey),
-    },
-    body: JSON.stringify(payload),
-  });
+  let response;
+  try {
+    response = await fetch(snapUrl, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: makeMidtransAuthHeader(cfg.serverKey),
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      error: `Tidak dapat menghubungi server Midtrans (${err instanceof Error ? err.message : 'network error'}).`,
+    };
+  }
 
-  const result = await response.json().catch(() => ({}));
+  const rawText = await response.text().catch(() => '');
+  let result = {};
+  try {
+    result = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    result = {};
+  }
+
   if (!response.ok || !result?.token) {
-    const midtransErr = Array.isArray(result?.error_messages)
-      ? result.error_messages.join(' ')
-      : result?.message || 'Gagal membuat transaksi Midtrans Snap.';
     return {
       ok: false,
       status: response.status >= 400 && response.status < 500 ? 400 : 502,
-      error: midtransErr,
+      error: normalizeSnapError(response.status, rawText, result, cfg),
     };
   }
 
@@ -437,19 +554,37 @@ export async function fetchMidtransStatus(orderId) {
   }
 
   const { apiBaseUrl } = getMidtransEndpoints(cfg.isProduction);
-  const resp = await fetch(`${apiBaseUrl}/v2/${encodeURIComponent(cleanOrderId)}/status`, {
-    headers: {
-      Accept: 'application/json',
-      Authorization: makeMidtransAuthHeader(cfg.serverKey),
-    },
-  });
+  let resp;
+  try {
+    resp = await fetch(`${apiBaseUrl}/v2/${encodeURIComponent(cleanOrderId)}/status`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: makeMidtransAuthHeader(cfg.serverKey),
+      },
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      error: `Tidak dapat menghubungi server Midtrans (${err instanceof Error ? err.message : 'network error'}).`,
+    };
+  }
 
   const result = await resp.json().catch(() => ({}));
   if (!resp.ok) {
+    if (resp.status === 401) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Autentikasi Midtrans ditolak (401): Server Key ${
+          cfg.isProduction ? 'Production' : 'Sandbox'
+        } tidak valid atau sudah tidak aktif.`,
+      };
+    }
     return {
       ok: false,
       status: resp.status === 404 ? 404 : 502,
-      error: result?.status_message || 'Status transaksi Midtrans belum ditemukan.',
+      error: result?.status_message || result?.error || 'Status transaksi Midtrans belum ditemukan.',
     };
   }
 

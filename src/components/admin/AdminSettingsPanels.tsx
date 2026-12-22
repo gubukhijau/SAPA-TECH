@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Copy,
   CreditCard,
@@ -628,6 +629,9 @@ export function GeneralSettingsPanel({
     enabled: boolean;
     isProduction: boolean;
     serverKeyConfigured: boolean;
+    serverKeyMode?: string;
+    keyIssue?: string | null;
+    keyIssueMessage?: string | null;
     source: 'env' | 'settings' | 'none';
   } | null>(null);
 
@@ -946,6 +950,27 @@ export function GeneralSettingsPanel({
             </button>
           </div>
         </div>
+
+        {midtransRuntime?.keyIssueMessage && (
+          <div className="bg-[#F46024] text-white border-2 border-[#14141A] rounded-xl p-4 shadow-[3px_3px_0_#14141A] flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="space-y-1 text-xs">
+              <p className="font-extrabold text-sm">Peringatan Konfigurasi Midtrans</p>
+              <p className="font-medium leading-relaxed">{midtransRuntime.keyIssueMessage}</p>
+              {midtransRuntime.source === 'env' && (
+                <p className="font-bold opacity-95">
+                  Catatan: Nilai saat ini berasal dari Environment Variable (Env/Secret) server, sehingga perubahan dari formulir ini tidak menimpa Env. Perbarui variabel tersebut di pengaturan Environment Variable/Secret platform Anda.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!midtransRuntime?.keyIssueMessage && midtransRuntime?.source === 'env' && (
+          <div className="bg-[#FFFDF8] border-2 border-[#14141A] rounded-xl p-3.5 text-xs font-medium text-[#14141A]">
+            <strong>Prioritas aktif:</strong> Server saat ini membaca kunci Midtrans dari <strong>Environment Variable</strong>. Untuk mengganti kunci yang sedang dipakai, perbarui <code className="font-mono font-bold">MIDTRANS_CLIENT_KEY</code>, <code className="font-mono font-bold">MIDTRANS_SERVER_KEY</code>, atau <code className="font-mono font-bold">MIDTRANS_IS_PRODUCTION</code> di pengaturan Env/Secret platform Anda.
+          </div>
+        )}
 
         {/* APP_URL */}
         <div className="bg-[#FFFDF8] border-2 border-[#14141A] rounded-xl p-4 space-y-1.5">

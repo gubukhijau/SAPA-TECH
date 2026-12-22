@@ -39,6 +39,9 @@ interface MidtransPublicConfig {
   merchantId: string;
   clientKey: string;
   serverKeyConfigured: boolean;
+  serverKeyMode?: string;
+  keyIssue?: string | null;
+  keyIssueMessage?: string | null;
   snapScriptUrl: string;
   source: 'env' | 'settings' | 'none';
 }
@@ -132,6 +135,7 @@ export function CheckoutPage() {
   const [txStatus, setTxStatus] = useState<MidtransStatusResult | null>(null);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
 
   useEffect(() => {
     updatePageMeta({
@@ -269,13 +273,19 @@ export function CheckoutPage() {
       return;
     }
     if (!midtransCfg?.enabled) {
-      showToast(
-        'Pembayaran Midtrans belum diaktifkan. Silakan atur Client Key & Server Key di Admin > Pengaturan.',
-        'error',
-      );
+      const msg =
+        'Pembayaran Midtrans belum diaktifkan. Silakan atur Client Key & Server Key di Admin > Pengaturan.';
+      setCheckoutError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (midtransCfg.keyIssueMessage) {
+      setCheckoutError(midtransCfg.keyIssueMessage);
+      showToast(midtransCfg.keyIssueMessage, 'error');
       return;
     }
 
+    setCheckoutError('');
     setSubmitting(true);
     try {
       let activeOrder = createdOrder;
@@ -284,7 +294,10 @@ export function CheckoutPage() {
 
       if (!activeOrder) {
         const orderId = makeId('ord');
-        const orderNumber = `ST-${Date.now().toString().slice(-6)}`;
+        const orderNumber = `ST-${Date.now().toString(36).toUpperCase()}-${Math.random()
+          .toString(36)
+          .slice(2, 6)
+          .toUpperCase()}`;
         const amount = getEffectivePrice(product.regularPrice, product.salePrice);
 
         const payload: Order = {
@@ -327,7 +340,11 @@ export function CheckoutPage() {
         });
         const txData = await txResp.json().catch(() => ({}));
         if (!txResp.ok || !txData?.token) {
-          throw new Error(txData?.error || 'Gagal membuat transaksi Midtrans Snap.');
+          const errMsg = txData?.error || 'Gagal membuat transaksi Midtrans Snap.';
+          if (/already been taken/i.test(errMsg)) {
+            setCreatedOrder(null);
+          }
+          throw new Error(errMsg);
         }
         activeToken = String(txData.token);
         activeRedirect = String(txData.redirectUrl || '');
@@ -340,10 +357,9 @@ export function CheckoutPage() {
       if (typeof err === 'object' && err !== null && 'code' in err) {
         handleFirestoreError(err, OperationType.CREATE, 'orders');
       } else {
-        showToast(
-          err instanceof Error ? err.message : 'Gagal memulai pembayaran Midtrans.',
-          'error',
-        );
+        const msg = err instanceof Error ? err.message : 'Gagal memulai pembayaran Midtrans.';
+        setCheckoutError(msg);
+        showToast(msg, 'error');
       }
     } finally {
       setSubmitting(false);
@@ -437,6 +453,31 @@ export function CheckoutPage() {
                     Admin perlu mengaktifkan Midtrans dan mengisi <strong>Client Key</strong> serta{' '}
                     <strong>Server Key</strong> di menu <strong>Admin &gt; Pengaturan &gt; Payment Gateway Midtrans</strong> sebelum checkout dapat menerima transaksi.
                   </p>
+                </div>
+              </div>
+            )}
+
+            {midtransCfg?.enabled && midtransCfg.keyIssueMessage && (
+              <div className="nb-panel bg-[#F46024] text-white p-5 flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-white shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs">
+                  <p className="font-extrabold text-sm">Konfigurasi Kunci Midtrans Bermasalah</p>
+                  <p className="font-medium leading-relaxed">{midtransCfg.keyIssueMessage}</p>
+                </div>
+              </div>
+            )}
+
+            {checkoutError && (
+              <div
+                role="alert"
+                className="nb-panel bg-[#FEE2E2] p-4 flex items-start gap-3 text-[#14141A]"
+              >
+                <AlertTriangle className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs">
+                  <p className="font-extrabold text-sm text-[#991B1B]">
+                    Transaksi Midtrans Gagal Dibuat
+                  </p>
+                  <p className="font-medium leading-relaxed">{checkoutError}</p>
                 </div>
               </div>
             )}
@@ -545,7 +586,7 @@ export function CheckoutPage() {
 
                 <button
                   type="submit"
-                  disabled={submitting || !midtransCfg?.enabled}
+                  disabled={submitting || !midtransCfg?.enabled || Boolean(midtransCfg?.keyIssueMessage)}
                   className="nb-btn w-full py-3.5 text-sm font-extrabold bg-[#27B0DF] text-[#14141A] disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {submitting
@@ -631,14 +672,27 @@ export function CheckoutPage() {
                     Lihat riwayat di Akun Saya
                   </Link>
                   {!snapToken && (
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={(e) => void handlePayWithMidtrans(e as unknown as FormEvent)}
-                      className="font-extrabold text-[#14141A] underline"
-                    >
-                      Buat Ulang Token Snap
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={(e) => void handlePayWithMidtrans(e as unknown as FormEvent)}
+                        className="font-extrabold text-[#14141A] underline"
+                      >
+                        Buat Ulang Token Snap
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          setCreatedOrder(null);
+                          setCheckoutError('');
+                        }}
+                        className="font-bold text-[#52525B] hover:text-[#14141A] underline"
+                      >
+                        Ganti Nomor Pesanan
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>

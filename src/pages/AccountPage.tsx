@@ -29,6 +29,11 @@ import { useAuth } from '../context/AuthContext';
 import { useSiteBrand } from '../context/SiteBrandContext';
 import { useToast } from '../context/ToastContext';
 import { formatDate, formatIDR, isSafeUrl, makeId, updatePageMeta } from '../lib/utils';
+import {
+  isSafeMidtransUrl,
+  loadSnapScript,
+  type MidtransPublicConfig,
+} from '../lib/midtransSnap';
 import type { DownloadRecord, FavoriteItem, Order } from '../types/models';
 import {
   CloverGreen,
@@ -42,19 +47,6 @@ function formatWhatsAppDigits(raw?: string): string {
   if (!digits) return '';
   if (digits.startsWith('0')) return `62${digits.slice(1)}`;
   return digits;
-}
-
-function isSafeMidtransUrl(raw?: string): boolean {
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw);
-    return (
-      parsed.protocol === 'https:' &&
-      (parsed.hostname === 'app.midtrans.com' || parsed.hostname === 'app.sandbox.midtrans.com')
-    );
-  } catch {
-    return false;
-  }
 }
 
 export function AccountPage() {
@@ -71,7 +63,10 @@ export function AccountPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [resumingOrderId, setResumingOrderId] = useState('');
+  const [popupOrderId, setPopupOrderId] = useState('');
   const [generatedPayUrls, setGeneratedPayUrls] = useState<Record<string, string>>({});
+  const [generatedSnapTokens, setGeneratedSnapTokens] = useState<Record<string, string>>({});
+  const [midtransCfg, setMidtransCfg] = useState<MidtransPublicConfig | null>(null);
 
   useEffect(() => {
     updatePageMeta({
@@ -98,14 +93,22 @@ export function AccountPage() {
       if (!user) return;
       setLoading(true);
       try {
-        const [ordSnap, dlSnap, favSnap] = await Promise.all([
+        const [ordSnap, dlSnap, favSnap, cfgResp] = await Promise.all([
           getDocs(query(collection(db, 'orders'), where('userId', '==', user.uid), limit(50))),
           getDocs(query(collection(db, 'downloads'), where('userId', '==', user.uid), limit(50))),
           getDocs(query(collection(db, 'favorites'), where('userId', '==', user.uid), limit(50))),
+          fetch('/api/midtrans/config').catch(() => null),
         ]);
         setOrders(ordSnap.docs.map((d) => d.data() as Order));
         setDownloads(dlSnap.docs.map((d) => d.data() as DownloadRecord));
         setFavorites(favSnap.docs.map((d) => d.data() as FavoriteItem));
+        if (cfgResp && cfgResp.ok) {
+          const cfgData = (await cfgResp.json()) as MidtransPublicConfig;
+          setMidtransCfg(cfgData);
+          if (cfgData.enabled && cfgData.clientKey && cfgData.snapScriptUrl) {
+            void loadSnapScript(cfgData.snapScriptUrl, cfgData.clientKey);
+          }
+        }
       } catch (err) {
         console.error('Account data error:', err);
       } finally {
@@ -195,6 +198,114 @@ export function AccountPage() {
     return isSafeMidtransUrl(candidate) ? candidate : '';
   };
 
+  const getOrderSnapToken = (ord: Order): string =>
+    (ord.midtransToken || generatedSnapTokens[ord.id] || '').trim();
+
+  const requestOrderTransaction = async (ord: Order) => {
+    const txResp = await fetch('/api/midtrans/transaction', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId: ord.id,
+        orderNumber: ord.orderNumber,
+        productId: ord.productId,
+        customerName: ord.customerName || profile?.displayName || user.displayName || 'Pelanggan',
+        customerEmail: ord.customerEmail || user.email || '',
+        customerPhone: ord.customerPhone || '',
+      }),
+    });
+    const txData = await txResp.json().catch(() => ({}));
+    return { ok: txResp.ok, data: txData };
+  };
+
+  const handleAlreadyTakenOrder = async (ord: Order) => {
+    const statusResp = await fetch(
+      `/api/midtrans/status?orderId=${encodeURIComponent(ord.orderNumber)}`,
+    );
+    const statusData = await statusResp.json().catch(() => null);
+    if (statusResp.ok && statusData?.isPaid) {
+      navigate(`/payment/success?order_id=${encodeURIComponent(ord.orderNumber)}`);
+      return;
+    }
+    navigate(`/payment/finish?order_id=${encodeURIComponent(ord.orderNumber)}`);
+  };
+
+  const handleOpenSnapPopup = async (ord: Order) => {
+    setPopupOrderId(ord.id);
+    try {
+      let cfg = midtransCfg;
+      if (!cfg) {
+        const cfgResp = await fetch('/api/midtrans/config').catch(() => null);
+        if (cfgResp && cfgResp.ok) {
+          cfg = (await cfgResp.json()) as MidtransPublicConfig;
+          setMidtransCfg(cfg);
+        }
+      }
+
+      let token = getOrderSnapToken(ord);
+      let fallbackUrl = getOrderPaymentUrl(ord);
+
+      if (!token) {
+        const { ok, data } = await requestOrderTransaction(ord);
+        if (!ok || !data?.token) {
+          const errMsg = String(data?.error || '');
+          if (/already been taken/i.test(errMsg)) {
+            await handleAlreadyTakenOrder(ord);
+            return;
+          }
+          showToast(errMsg || 'Token popup Midtrans belum tersedia untuk pesanan ini.', 'error');
+          return;
+        }
+        token = String(data.token).trim();
+        setGeneratedSnapTokens((prev) => ({ ...prev, [ord.id]: token }));
+        const nextUrl = String(data?.redirectUrl || '');
+        if (isSafeMidtransUrl(nextUrl)) {
+          fallbackUrl = nextUrl;
+          setGeneratedPayUrls((prev) => ({ ...prev, [ord.id]: nextUrl }));
+        }
+      }
+
+      if (!cfg?.enabled || !cfg.clientKey) {
+        if (fallbackUrl) {
+          window.location.assign(fallbackUrl);
+        } else {
+          showToast('Konfigurasi Midtrans belum aktif di Admin > Pengaturan.', 'error');
+        }
+        return;
+      }
+
+      const loaded = await loadSnapScript(cfg.snapScriptUrl, cfg.clientKey);
+      if (!loaded || !window.snap) {
+        if (fallbackUrl) {
+          showToast('Popup gagal dimuat, membuka halaman pembayaran Midtrans...', 'info');
+          window.location.assign(fallbackUrl);
+        } else {
+          showToast('Popup Midtrans gagal dimuat. Coba tombol Lanjutkan Pembayaran.', 'error');
+        }
+        return;
+      }
+
+      window.snap.pay(token, {
+        onSuccess: () => {
+          navigate(`/payment/success?order_id=${encodeURIComponent(ord.orderNumber)}`);
+        },
+        onPending: () => {
+          showToast('Pembayaran masih menunggu penyelesaian di Midtrans.', 'info');
+        },
+        onError: () => {
+          navigate(`/payment/failed?order_id=${encodeURIComponent(ord.orderNumber)}&reason=payment_failed`);
+        },
+        onClose: () => {
+          showToast('Popup pembayaran ditutup. Anda bisa membukanya kembali kapan saja.', 'info');
+        },
+      });
+    } catch {
+      showToast('Gagal membuka popup pembayaran Midtrans.', 'error');
+    } finally {
+      setPopupOrderId('');
+    }
+  };
+
   const handleResumePayment = async (ord: Order) => {
     const existingUrl = getOrderPaymentUrl(ord);
     if (existingUrl) {
@@ -204,37 +315,20 @@ export function AccountPage() {
 
     setResumingOrderId(ord.id);
     try {
-      const txResp = await fetch('/api/midtrans/transaction', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderId: ord.id,
-          orderNumber: ord.orderNumber,
-          productId: ord.productId,
-          customerName: ord.customerName || profile?.displayName || user.displayName || 'Pelanggan',
-          customerEmail: ord.customerEmail || user.email || '',
-          customerPhone: ord.customerPhone || '',
-        }),
-      });
-      const txData = await txResp.json().catch(() => ({}));
-      const nextUrl = String(txData?.redirectUrl || '');
-      if (txResp.ok && isSafeMidtransUrl(nextUrl)) {
+      const { ok, data } = await requestOrderTransaction(ord);
+      const nextUrl = String(data?.redirectUrl || '');
+      if (ok && data?.token) {
+        setGeneratedSnapTokens((prev) => ({ ...prev, [ord.id]: String(data.token).trim() }));
+      }
+      if (ok && isSafeMidtransUrl(nextUrl)) {
         setGeneratedPayUrls((prev) => ({ ...prev, [ord.id]: nextUrl }));
         window.location.assign(nextUrl);
         return;
       }
 
-      const errMsg = String(txData?.error || '');
+      const errMsg = String(data?.error || '');
       if (/already been taken/i.test(errMsg)) {
-        const statusResp = await fetch(
-          `/api/midtrans/status?orderId=${encodeURIComponent(ord.orderNumber)}`,
-        );
-        const statusData = await statusResp.json().catch(() => null);
-        if (statusResp.ok && statusData?.isPaid) {
-          navigate(`/payment/success?order_id=${encodeURIComponent(ord.orderNumber)}`);
-          return;
-        }
-        navigate(`/payment/finish?order_id=${encodeURIComponent(ord.orderNumber)}`);
+        await handleAlreadyTakenOrder(ord);
         return;
       }
 
@@ -404,29 +498,40 @@ export function AccountPage() {
                 </div>
 
                 {pendingOrder ? (
-                  pendingHeaderUrl ? (
-                    <a
-                      href={pendingHeaderUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] whitespace-nowrap"
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      Lanjutkan Pembayaran
-                    </a>
-                  ) : (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={resumingOrderId === pendingOrder.id}
-                      onClick={() => void handleResumePayment(pendingOrder)}
-                      className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] whitespace-nowrap disabled:opacity-60"
+                      disabled={popupOrderId === pendingOrder.id}
+                      onClick={() => void handleOpenSnapPopup(pendingOrder)}
+                      className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#F7CE38] text-[#14141A] whitespace-nowrap disabled:opacity-60"
                     >
                       <CreditCard className="w-4 h-4" />
-                      {resumingOrderId === pendingOrder.id
-                        ? 'Membuka...'
-                        : 'Lanjutkan Pembayaran'}
+                      {popupOrderId === pendingOrder.id ? 'Membuka Popup...' : 'Popup Midtrans'}
                     </button>
-                  )
+                    {pendingHeaderUrl ? (
+                      <a
+                        href={pendingHeaderUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                        Lanjutkan Pembayaran
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={resumingOrderId === pendingOrder.id}
+                        onClick={() => void handleResumePayment(pendingOrder)}
+                        className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] whitespace-nowrap disabled:opacity-60"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                        {resumingOrderId === pendingOrder.id
+                          ? 'Membuka...'
+                          : 'Lanjutkan Pembayaran'}
+                      </button>
+                    )}
+                  </div>
                 ) : contactAdminWaUrl ? (
                   <a
                     href={contactAdminWaUrl}
@@ -546,28 +651,41 @@ export function AccountPage() {
                                   </button>
                                 )}
                               </div>
-                            ) : getOrderPaymentUrl(ord) ? (
-                              <a
-                                href={getOrderPaymentUrl(ord)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                Lanjutkan Pembayaran
-                              </a>
                             ) : (
-                              <button
-                                type="button"
-                                disabled={resumingOrderId === ord.id}
-                                onClick={() => void handleResumePayment(ord)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38] disabled:opacity-60"
-                              >
-                                <CreditCard className="w-3.5 h-3.5" />
-                                {resumingOrderId === ord.id
-                                  ? 'Membuka...'
-                                  : 'Lanjutkan Pembayaran'}
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={popupOrderId === ord.id}
+                                  onClick={() => void handleOpenSnapPopup(ord)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#F7CE38] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#A6EE9D] disabled:opacity-60"
+                                >
+                                  <CreditCard className="w-3.5 h-3.5" />
+                                  {popupOrderId === ord.id ? 'Membuka...' : 'Popup Midtrans'}
+                                </button>
+                                {getOrderPaymentUrl(ord) ? (
+                                  <a
+                                    href={getOrderPaymentUrl(ord)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    Lanjutkan Pembayaran
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={resumingOrderId === ord.id}
+                                    onClick={() => void handleResumePayment(ord)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38] disabled:opacity-60"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    {resumingOrderId === ord.id
+                                      ? 'Membuka...'
+                                      : 'Lanjutkan Pembayaran'}
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </td>
                         </tr>

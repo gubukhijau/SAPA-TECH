@@ -555,17 +555,18 @@ export async function seedInitialWorkspaceData(adminUid: string, adminName: stri
       await contentBatch.commit();
     }
 
-    // Payment instructions doc (verified-user readable only)
+    // Payment gateway config doc (admin-only readable & writable)
     if (!existingPay.exists()) {
       await setDoc(doc(db, 'siteSettings', 'payment'), {
         id: 'payment',
         siteName: 'SAPA TECH',
-        tagline: 'Pengaturan Pembayaran Transfer Bank Manual & QRIS',
+        tagline: 'Pengaturan Payment Gateway Midtrans',
         domain: 'https://sapatech.cloud',
-        bankName: '',
-        bankAccountNumber: '',
-        bankAccountHolder: '',
-        qrisImageUrl: '',
+        midtransEnabled: false,
+        midtransIsProduction: false,
+        midtransMerchantId: '',
+        midtransClientKey: '',
+        midtransServerKey: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

@@ -5,6 +5,17 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 import { createServer as createViteServer } from 'vite';
+import {
+  createMidtransSnapTransaction,
+  fetchMidtransStatus,
+  getMidtransConfig,
+  getPublicMidtransConfig,
+  isMidtransOrderPaid,
+  setSyncedMidtransConfig,
+  verifyAdminBearerToken,
+  verifyMidtransAccountLinkingSignature,
+  verifyMidtransSignature,
+} from './api/_midtrans.js';
 
 dotenv.config();
 
@@ -125,6 +136,57 @@ const downloadRequestSchema = z.object({
   isFree: z.boolean(),
   orderId: z.string().trim().max(128).optional(),
   hasVerifiedPurchase: z.boolean().optional(),
+});
+
+const midtransSyncSchema = z.object({
+  appUrl: z.string().trim().max(160).optional(),
+  enabled: z.boolean(),
+  isProduction: z.boolean(),
+  merchantId: z.string().trim().max(100).optional(),
+  clientKey: z.string().trim().max(160).optional(),
+  serverKey: z.string().trim().max(160).optional(),
+  finishUrl: z.string().trim().max(300).optional(),
+  notificationUrl: z.string().trim().max(300).optional(),
+  recurringUrl: z.string().trim().max(300).optional(),
+  accountLinkingUrl: z.string().trim().max(300).optional(),
+});
+
+const midtransTransactionSchema = z.object({
+  orderId: z.string().trim().min(1).max(128).optional(),
+  orderNumber: z.string().trim().min(4).max(50).regex(/^[a-zA-Z0-9_-]+$/),
+  productId: z.string().trim().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/),
+  customerName: z.string().trim().min(1).max(120),
+  customerEmail: z.string().trim().email().max(200),
+  customerPhone: z.string().trim().max(40).optional(),
+});
+
+const midtransWebhookSchema = z.object({
+  order_id: z.string().trim().min(1).max(60),
+  status_code: z.union([z.string(), z.number()]).transform(String),
+  gross_amount: z.union([z.string(), z.number()]).transform(String),
+  signature_key: z.string().trim().min(32).max(256),
+  transaction_status: z.string().trim().max(60).optional(),
+  fraud_status: z.string().trim().max(60).optional(),
+});
+
+const midtransRecurringSchema = z.object({
+  id: z.string().trim().max(120).optional(),
+  subscription_id: z.string().trim().max(120).optional(),
+  order_id: z.string().trim().max(60).optional(),
+  status_code: z.union([z.string(), z.number()]).transform(String).optional(),
+  gross_amount: z.union([z.string(), z.number()]).transform(String).optional(),
+  amount: z.union([z.string(), z.number()]).transform(String).optional(),
+  signature_key: z.string().trim().max(256).optional(),
+  transaction_status: z.string().trim().max(60).optional(),
+  status: z.string().trim().max(60).optional(),
+  fraud_status: z.string().trim().max(60).optional(),
+});
+
+const midtransAccountLinkingSchema = z.object({
+  account_id: z.string().trim().min(1).max(128),
+  account_status: z.string().trim().min(1).max(60),
+  payment_type: z.string().trim().max(60).optional(),
+  signature_key: z.string().trim().min(32).max(256),
 });
 
 async function startServer() {
@@ -265,6 +327,194 @@ async function startServer() {
     }
     configuredAdsTxt = content;
     return res.json({ ok: true, cleared: !content });
+  });
+
+  // Midtrans Snap API proxy routes (Server Key NEVER exposed to browser)
+  app.get('/api/midtrans/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(getPublicMidtransConfig());
+  });
+
+  app.post('/api/midtrans/sync-config', rateLimit('midtrans-sync', 20, 60_000), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status ?? 401).json({ error: authCheck.error });
+    }
+    const parsed = midtransSyncSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Data konfigurasi Midtrans tidak valid.' });
+    }
+    const nextConfig = setSyncedMidtransConfig(parsed.data);
+    return res.json({ ok: true, config: nextConfig });
+  });
+
+  app.post('/api/midtrans/transaction', rateLimit('midtrans-tx', 15, 60_000), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = midtransTransactionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Data transaksi Midtrans tidak lengkap atau tidak valid.' });
+    }
+    const result = await createMidtransSnapTransaction(parsed.data, SITE_URL);
+    if (!result.ok || !('data' in result) || !result.data) {
+      return res.status(result.status ?? 500).json({ error: result.error || 'Gagal membuat transaksi Midtrans.' });
+    }
+    return res.json(result.data);
+  });
+
+  app.get('/api/midtrans/status', rateLimit('midtrans-status', 30, 60_000), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const orderId = String(req.query.orderId || '').trim();
+    const result = await fetchMidtransStatus(orderId);
+    if (!result.ok) {
+      return res.status(result.status ?? 500).json({ error: result.error });
+    }
+    return res.json(result.data);
+  });
+
+  app.get('/api/midtrans/webhook', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cfg = getMidtransConfig();
+    return res.json({
+      ok: true,
+      endpoint: 'payment_notification',
+      method: 'POST',
+      url: cfg.notificationUrl,
+      configured: Boolean(cfg.serverKey),
+      mode: cfg.isProduction ? 'production' : 'sandbox',
+    });
+  });
+
+  app.post('/api/midtrans/webhook', rateLimit('midtrans-webhook', 60, 60_000), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cfg = getMidtransConfig();
+    if (!cfg.serverKey) {
+      return res.status(503).json({ error: 'Midtrans Server Key belum dikonfigurasi.' });
+    }
+    const parsed = midtransWebhookSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Payload notifikasi Midtrans tidak valid.' });
+    }
+    const { order_id, status_code, gross_amount, signature_key, transaction_status, fraud_status } =
+      parsed.data;
+    const valid = verifyMidtransSignature({
+      orderId: order_id,
+      statusCode: status_code,
+      grossAmount: gross_amount,
+      signatureKey: signature_key,
+      serverKey: cfg.serverKey,
+    });
+    if (!valid) {
+      return res.status(403).json({ error: 'Invalid Midtrans signature.' });
+    }
+    const txStatus = transaction_status || 'pending';
+    return res.json({
+      ok: true,
+      received: true,
+      endpoint: 'payment_notification',
+      orderId: order_id,
+      transactionStatus: txStatus,
+      isPaid: isMidtransOrderPaid(txStatus, fraud_status || ''),
+    });
+  });
+
+  app.get('/api/midtrans/recurring', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cfg = getMidtransConfig();
+    return res.json({
+      ok: true,
+      endpoint: 'recurring_notification',
+      method: 'POST',
+      url: cfg.recurringUrl,
+      configured: Boolean(cfg.serverKey),
+      mode: cfg.isProduction ? 'production' : 'sandbox',
+    });
+  });
+
+  app.post('/api/midtrans/recurring', rateLimit('midtrans-recurring', 60, 60_000), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cfg = getMidtransConfig();
+    if (!cfg.serverKey) {
+      return res.status(503).json({ error: 'Midtrans Server Key belum dikonfigurasi.' });
+    }
+    const parsed = midtransRecurringSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Payload notifikasi recurring tidak valid.' });
+    }
+    const subscriptionId = parsed.data.id || parsed.data.subscription_id || '';
+    const orderId = parsed.data.order_id || '';
+    const statusCode = parsed.data.status_code || '';
+    const grossAmount = parsed.data.gross_amount || parsed.data.amount || '';
+    const signatureKey = parsed.data.signature_key || '';
+
+    if (signatureKey || orderId) {
+      const valid = verifyMidtransSignature({
+        orderId: orderId || subscriptionId,
+        statusCode,
+        grossAmount,
+        signatureKey,
+        serverKey: cfg.serverKey,
+      });
+      if (!valid) {
+        return res.status(403).json({ error: 'Invalid Midtrans recurring signature.' });
+      }
+    } else if (!subscriptionId) {
+      return res.status(400).json({ error: 'Payload notifikasi recurring tidak valid.' });
+    }
+
+    const status = parsed.data.transaction_status || parsed.data.status || 'received';
+    return res.json({
+      ok: true,
+      received: true,
+      endpoint: 'recurring_notification',
+      subscriptionId,
+      orderId,
+      status,
+      isPaid: orderId ? isMidtransOrderPaid(status, parsed.data.fraud_status || '') : false,
+    });
+  });
+
+  app.get('/api/midtrans/account-linking', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cfg = getMidtransConfig();
+    return res.json({
+      ok: true,
+      endpoint: 'account_linking_notification',
+      method: 'POST',
+      url: cfg.accountLinkingUrl,
+      configured: Boolean(cfg.serverKey),
+      mode: cfg.isProduction ? 'production' : 'sandbox',
+    });
+  });
+
+  app.post('/api/midtrans/account-linking', rateLimit('midtrans-linking', 60, 60_000), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cfg = getMidtransConfig();
+    if (!cfg.serverKey) {
+      return res.status(503).json({ error: 'Midtrans Server Key belum dikonfigurasi.' });
+    }
+    const parsed = midtransAccountLinkingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Payload account linking tidak valid.' });
+    }
+    const { account_id, account_status, payment_type, signature_key } = parsed.data;
+    const valid = verifyMidtransAccountLinkingSignature({
+      accountId: account_id,
+      accountStatus: account_status,
+      signatureKey: signature_key,
+      serverKey: cfg.serverKey,
+    });
+    if (!valid) {
+      return res.status(403).json({ error: 'Invalid Midtrans account linking signature.' });
+    }
+    return res.json({
+      ok: true,
+      received: true,
+      endpoint: 'account_linking_notification',
+      accountId: account_id,
+      accountStatus: account_status,
+      paymentType: payment_type || '',
+    });
   });
 
   if (!IS_PROD) {

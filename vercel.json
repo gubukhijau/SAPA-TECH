@@ -2,6 +2,9 @@
   "functions": {
     "api/ads-txt.js": {
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/midtrans/*.js": {
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "rewrites": [

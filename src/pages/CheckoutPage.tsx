@@ -1,24 +1,29 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, CreditCard, QrCode, ShieldCheck, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   limit,
   query,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, handleFirestoreError, OperationType, storage } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { formatIDR, getEffectivePrice, isSafeUrl, makeId, updatePageMeta } from '../lib/utils';
-import type { Order, PaymentMethod, Product, SiteSettings } from '../types/models';
+import { formatIDR, getEffectivePrice, makeId, updatePageMeta } from '../lib/utils';
+import type { Order, Product } from '../types/models';
 import { SafeImage } from '../components/SafeImage';
 import {
   CloverGreen,
@@ -27,6 +32,86 @@ import {
   SparkleYellow,
 } from '../components/NeoDecorations';
 
+interface MidtransPublicConfig {
+  enabled: boolean;
+  configuredEnabled: boolean;
+  isProduction: boolean;
+  merchantId: string;
+  clientKey: string;
+  serverKeyConfigured: boolean;
+  snapScriptUrl: string;
+  source: 'env' | 'settings' | 'none';
+}
+
+interface MidtransStatusResult {
+  orderId: string;
+  transactionStatus: string;
+  fraudStatus?: string;
+  paymentType?: string;
+  grossAmount?: number;
+  transactionTime?: string;
+  isPaid: boolean;
+}
+
+interface MidtransSnapInstance {
+  pay: (
+    token: string,
+    callbacks?: {
+      onSuccess?: (result: unknown) => void;
+      onPending?: (result: unknown) => void;
+      onError?: (result: unknown) => void;
+      onClose?: () => void;
+    },
+  ) => void;
+}
+
+declare global {
+  interface Window {
+    snap?: MidtransSnapInstance;
+  }
+}
+
+function loadSnapScript(scriptUrl: string, clientKey: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('midtrans-snap-script') as HTMLScriptElement | null;
+    if (
+      existing &&
+      existing.src === scriptUrl &&
+      existing.getAttribute('data-client-key') === clientKey &&
+      window.snap
+    ) {
+      resolve(true);
+      return;
+    }
+    if (existing) {
+      existing.remove();
+    }
+
+    const script = document.createElement('script');
+    script.id = 'midtrans-snap-script';
+    script.src = scriptUrl;
+    script.setAttribute('data-client-key', clientKey);
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.snap));
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
+function formatPaymentType(raw?: string): string {
+  if (!raw) return 'Midtrans';
+  const map: Record<string, string> = {
+    bank_transfer: 'Virtual Account',
+    echannel: 'Mandiri Bill',
+    qris: 'QRIS',
+    gopay: 'GoPay',
+    shopeepay: 'ShopeePay',
+    credit_card: 'Kartu Kredit / Debit',
+    cstore: 'Minimarket',
+  };
+  return map[raw] || raw.replace(/_/g, ' ').toUpperCase();
+}
+
 export function CheckoutPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
@@ -34,25 +119,25 @@ export function CheckoutPage() {
   const { showToast } = useToast();
 
   const [product, setProduct] = useState<Product | null>(null);
-  const [paySettings, setPaySettings] = useState<SiteSettings | null>(null);
+  const [midtransCfg, setMidtransCfg] = useState<MidtransPublicConfig | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [method, setMethod] = useState<PaymentMethod>('bank_transfer');
-  const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
 
-  const [senderName, setSenderName] = useState('');
-  const [proofUrl, setProofUrl] = useState('');
-  const [proofNote, setProofNote] = useState('');
-  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
+  const [snapToken, setSnapToken] = useState('');
+  const [redirectUrl, setRedirectUrl] = useState('');
+  const [txStatus, setTxStatus] = useState<MidtransStatusResult | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     updatePageMeta({
-      title: 'Pembayaran | Toko Digital SAPA TECH',
-      description: 'Selesaikan pesanan template digital Anda melalui transfer bank manual atau QRIS terverifikasi.',
+      title: 'Pembayaran Midtrans | Toko Digital SAPA TECH',
+      description:
+        'Selesaikan pembelian template digital Anda secara aman dan instan melalui Midtrans Snap.',
     });
   }, []);
 
@@ -60,7 +145,6 @@ export function CheckoutPage() {
     if (profile || user) {
       setCustomerName((v) => v || profile?.displayName || user?.displayName || '');
       setCustomerEmail((v) => v || user?.email || '');
-      setSenderName((v) => v || profile?.displayName || user?.displayName || '');
     }
   }, [profile, user]);
 
@@ -69,21 +153,26 @@ export function CheckoutPage() {
       if (!slug) return;
       setLoading(true);
       try {
-        const snap = await getDocs(
-          query(
-            collection(db, 'products'),
-            where('slug', '==', slug),
-            where('status', '==', 'active'),
-            limit(1),
+        const [prodSnap, cfgResp] = await Promise.all([
+          getDocs(
+            query(
+              collection(db, 'products'),
+              where('slug', '==', slug),
+              where('status', '==', 'active'),
+              limit(1),
+            ),
           ),
-        );
-        const found = snap.docs.length ? (snap.docs[0].data() as Product) : null;
+          fetch('/api/midtrans/config').catch(() => null),
+        ]);
+
+        const found = prodSnap.docs.length ? (prodSnap.docs[0].data() as Product) : null;
         setProduct(found);
 
-        if (user?.emailVerified) {
-          const paySnap = await getDoc(doc(db, 'siteSettings', 'payment'));
-          if (paySnap.exists()) {
-            setPaySettings(paySnap.data() as SiteSettings);
+        if (cfgResp && cfgResp.ok) {
+          const data = (await cfgResp.json()) as MidtransPublicConfig;
+          setMidtransCfg(data);
+          if (data.enabled && data.clientKey && data.snapScriptUrl) {
+            void loadSnapScript(data.snapScriptUrl, data.clientKey);
           }
         }
       } catch (err) {
@@ -94,102 +183,169 @@ export function CheckoutPage() {
     }
 
     if (authReady) void load();
-  }, [slug, user, authReady]);
+  }, [slug, authReady]);
 
-  const handleCreateOrder = async (e: FormEvent) => {
+  const checkMidtransStatus = useCallback(
+    async (orderNumber: string, silent = false) => {
+      setCheckingStatus(true);
+      try {
+        const resp = await fetch(`/api/midtrans/status?orderId=${encodeURIComponent(orderNumber)}`);
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data) {
+          if (!silent) {
+            showToast(
+              data?.error || 'Status pembayaran belum tersedia di Midtrans.',
+              'info',
+            );
+          }
+          return;
+        }
+        const statusData = data as MidtransStatusResult;
+        setTxStatus(statusData);
+        if (statusData.isPaid) {
+          showToast('Pembayaran terverifikasi LUNAS oleh Midtrans!', 'success');
+        } else if (!silent) {
+          showToast(`Status Midtrans: ${statusData.transactionStatus}`, 'info');
+        }
+      } catch {
+        if (!silent) showToast('Gagal memeriksa status pembayaran.', 'error');
+      } finally {
+        setCheckingStatus(false);
+      }
+    },
+    [showToast],
+  );
+
+  const openSnapPopup = useCallback(
+    async (token: string, orderNumber: string, fallbackUrl: string) => {
+      if (!midtransCfg?.enabled || !midtransCfg.clientKey) {
+        if (fallbackUrl) {
+          window.location.assign(fallbackUrl);
+        }
+        return;
+      }
+
+      const loaded = await loadSnapScript(midtransCfg.snapScriptUrl, midtransCfg.clientKey);
+      if (!loaded || !window.snap) {
+        if (fallbackUrl) {
+          showToast('Membuka halaman pembayaran Midtrans...', 'info');
+          window.location.assign(fallbackUrl);
+        } else {
+          showToast('Popup Midtrans gagal dimuat. Coba tombol Buka Halaman Midtrans.', 'error');
+        }
+        return;
+      }
+
+      window.snap.pay(token, {
+        onSuccess: () => {
+          void checkMidtransStatus(orderNumber, false);
+        },
+        onPending: () => {
+          void checkMidtransStatus(orderNumber, false);
+        },
+        onError: () => {
+          showToast('Pembayaran gagal atau dibatalkan oleh Midtrans.', 'error');
+          void checkMidtransStatus(orderNumber, true);
+        },
+        onClose: () => {
+          showToast(
+            'Jendela pembayaran ditutup. Anda bisa melanjutkannya kapan saja dari halaman ini.',
+            'info',
+          );
+          void checkMidtransStatus(orderNumber, true);
+        },
+      });
+    },
+    [midtransCfg, checkMidtransStatus, showToast],
+  );
+
+  const handlePayWithMidtrans = async (e: FormEvent) => {
     e.preventDefault();
     if (!user || !product) {
       navigate('/login');
       return;
     }
     if (!user.emailVerified) {
-      showToast('Harap verifikasi alamat email Anda sebelum membuat pesanan.', 'error');
+      showToast('Harap verifikasi alamat email Anda sebelum melanjutkan pembayaran.', 'error');
       return;
     }
-    setSubmitting(true);
-    try {
-      const orderId = makeId('ord');
-      const orderNumber = `ST-${Date.now().toString().slice(-6)}`;
-      const amount = getEffectivePrice(product.regularPrice, product.salePrice);
-
-      const payload: Order = {
-        id: orderId,
-        orderNumber,
-        userId: user.uid,
-        customerName: customerName.trim().slice(0, 120),
-        customerEmail: customerEmail.trim().slice(0, 200),
-        customerPhone: customerPhone.trim().slice(0, 40),
-        productId: product.id,
-        productName: product.name.slice(0, 160),
-        amount,
-        currency: 'IDR',
-        paymentMethod: method,
-        status: 'awaiting_payment',
-      };
-
-      await setDoc(doc(db, 'orders', orderId), {
-        ...payload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      setCreatedOrder(payload);
-      showToast('Pesanan dibuat. Silakan ikuti petunjuk pembayaran di bawah ini.', 'success');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'orders');
-    } finally {
-      setSubmitting(false);
+    if (!midtransCfg?.enabled) {
+      showToast(
+        'Pembayaran Midtrans belum diaktifkan. Silakan atur Client Key & Server Key di Admin > Pengaturan.',
+        'error',
+      );
+      return;
     }
-  };
 
-  const handleSubmitProof = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!user || !createdOrder) return;
     setSubmitting(true);
     try {
-      let finalProofUrl = proofUrl.trim();
-      if (proofFile) {
-        const storageRef = ref(
-          storage,
-          `private/payment-proofs/${user.uid}/${createdOrder.id}-${proofFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
-        );
-        await uploadBytes(storageRef, proofFile);
-        finalProofUrl = await getDownloadURL(storageRef);
+      let activeOrder = createdOrder;
+      let activeToken = snapToken;
+      let activeRedirect = redirectUrl;
+
+      if (!activeOrder) {
+        const orderId = makeId('ord');
+        const orderNumber = `ST-${Date.now().toString().slice(-6)}`;
+        const amount = getEffectivePrice(product.regularPrice, product.salePrice);
+
+        const payload: Order = {
+          id: orderId,
+          orderNumber,
+          userId: user.uid,
+          customerName: customerName.trim().slice(0, 120),
+          customerEmail: customerEmail.trim().slice(0, 200),
+          customerPhone: customerPhone.trim().slice(0, 40),
+          productId: product.id,
+          productName: product.name.slice(0, 160),
+          amount,
+          currency: 'IDR',
+          paymentMethod: 'midtrans',
+          status: 'awaiting_payment',
+        };
+
+        await setDoc(doc(db, 'orders', orderId), {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        activeOrder = payload;
+        setCreatedOrder(payload);
       }
 
-      if (!finalProofUrl || !isSafeUrl(finalProofUrl)) {
-        showToast('Unggah gambar/PDF bukti transfer atau masukkan URL bukti yang valid.', 'error');
-        setSubmitting(false);
-        return;
+      if (!activeToken) {
+        const txResp = await fetch('/api/midtrans/transaction', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: activeOrder.id,
+            orderNumber: activeOrder.orderNumber,
+            productId: product.id,
+            customerName: activeOrder.customerName,
+            customerEmail: activeOrder.customerEmail,
+            customerPhone: activeOrder.customerPhone || '',
+          }),
+        });
+        const txData = await txResp.json().catch(() => ({}));
+        if (!txResp.ok || !txData?.token) {
+          throw new Error(txData?.error || 'Gagal membuat transaksi Midtrans Snap.');
+        }
+        activeToken = String(txData.token);
+        activeRedirect = String(txData.redirectUrl || '');
+        setSnapToken(activeToken);
+        setRedirectUrl(activeRedirect);
       }
 
-      const paymentId = makeId('pay');
-      await setDoc(doc(db, 'payments', paymentId), {
-        id: paymentId,
-        orderId: createdOrder.id,
-        userId: user.uid,
-        amount: createdOrder.amount,
-        method: createdOrder.paymentMethod,
-        senderName: senderName.trim().slice(0, 120),
-        proofUrl: finalProofUrl.slice(0, 1000),
-        status: 'submitted',
-        notes: proofNote.trim().slice(0, 500),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      await updateDoc(doc(db, 'orders', createdOrder.id), {
-        status: 'payment_submitted',
-        paymentProofUrl: finalProofUrl.slice(0, 1000),
-        paymentNote: proofNote.trim().slice(0, 500),
-        updatedAt: serverTimestamp(),
-      });
-
-      setCreatedOrder({ ...createdOrder, status: 'payment_submitted', paymentProofUrl: finalProofUrl });
-      showToast('Bukti pembayaran terkirim. Admin akan segera memverifikasi pembayaran Anda.', 'success');
+      await openSnapPopup(activeToken, activeOrder.orderNumber, activeRedirect);
     } catch (err) {
-      console.error('Payment proof submission error:', err);
-      showToast('Gagal mengunggah bukti. Pastikan Firebase Storage sudah aktif, atau tempel URL bukti yang aman.', 'error');
+      if (typeof err === 'object' && err !== null && 'code' in err) {
+        handleFirestoreError(err, OperationType.CREATE, 'orders');
+      } else {
+        showToast(
+          err instanceof Error ? err.message : 'Gagal memulai pembayaran Midtrans.',
+          'error',
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -199,7 +355,7 @@ export function CheckoutPage() {
     return (
       <div className="bg-[#F5F0E6] min-h-[70vh] flex items-center justify-center px-5 py-16">
         <div className="nb-panel bg-[#FFFDF8] px-8 py-6 text-sm font-bold text-[#14141A]">
-          Memuat halaman pembayaran...
+          Memuat pembayaran Midtrans...
         </div>
       </div>
     );
@@ -260,28 +416,74 @@ export function CheckoutPage() {
           <FlowerOrange className="hidden sm:block absolute -bottom-6 -right-6 w-20 h-20 rotate-12 pointer-events-none opacity-90" />
           <div className="relative z-10">
             <span className="inline-block px-2.5 py-0.5 text-[11px] font-extrabold bg-[#F7CE38] text-[#14141A] border-2 border-[#14141A] rounded-md mb-2">
-              Pembayaran Terverifikasi
+              Midtrans Snap Payment
             </span>
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
               Checkout Produk Digital
             </h1>
             <p className="mt-2 text-sm font-medium text-white/90 max-w-2xl">
-              Verifikasi manual memastikan setiap pembelian template premium terkonfirmasi dengan aman sebelum akses unduhan diaktifkan.
+              Bayar aman dan praktis melalui Midtrans (QRIS, Virtual Account, GoPay, ShopeePay, dan Kartu Kredit/Debit).
             </p>
           </div>
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           <div className="lg:col-span-7 space-y-6">
-            {!createdOrder ? (
-              <form onSubmit={handleCreateOrder} className="nb-panel bg-[#FFFDF8] p-6 sm:p-7 space-y-5">
+            {!midtransCfg?.enabled && (
+              <div className="nb-panel bg-[#F7CE38] p-5 flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-[#14141A] shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs text-[#14141A]">
+                  <p className="font-extrabold text-sm">Midtrans belum aktif</p>
+                  <p className="font-medium leading-relaxed">
+                    Admin perlu mengaktifkan Midtrans dan mengisi <strong>Client Key</strong> serta{' '}
+                    <strong>Server Key</strong> di menu <strong>Admin &gt; Pengaturan &gt; Payment Gateway Midtrans</strong> sebelum checkout dapat menerima transaksi.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {txStatus?.isPaid ? (
+              <div className="nb-panel bg-[#A6EE9D] p-7 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-7 h-7 text-[#14141A]" />
+                  <h2 className="font-display text-2xl font-extrabold text-[#14141A]">
+                    Pembayaran Berhasil (Lunas)
+                  </h2>
+                </div>
+                <p className="text-sm font-medium text-[#14141A] leading-relaxed">
+                  Transaksi <span className="font-mono font-extrabold">{txStatus.orderId}</span> telah diverifikasi oleh Midtrans melalui{' '}
+                  <strong>{formatPaymentType(txStatus.paymentType)}</strong>. Admin akan memproses akses file digital di akun Anda.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    to="/account"
+                    className="nb-btn inline-block px-5 py-2.5 text-sm font-extrabold bg-[#F7CE38] text-[#14141A]"
+                  >
+                    Lihat Pesanan Saya
+                  </Link>
+                  <Link
+                    to="/store"
+                    className="nb-btn inline-block px-5 py-2.5 text-sm font-extrabold bg-[#FFFDF8] text-[#14141A]"
+                  >
+                    Kembali ke Toko
+                  </Link>
+                </div>
+              </div>
+            ) : !createdOrder ? (
+              <form
+                onSubmit={handlePayWithMidtrans}
+                className="nb-panel bg-[#FFFDF8] p-6 sm:p-7 space-y-5"
+              >
                 <h2 className="font-display text-lg font-extrabold text-[#14141A] pb-3 border-b-2 border-dashed border-[#14141A]/20">
-                  1. Data pembeli &amp; metode pembayaran
+                  Data Pembeli &amp; Pembayaran Midtrans
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="co-name" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
+                    <label
+                      htmlFor="co-name"
+                      className="block text-xs font-extrabold text-[#14141A] mb-1.5"
+                    >
                       Nama lengkap
                     </label>
                     <input
@@ -293,8 +495,11 @@ export function CheckoutPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor="co-phone" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
-                      WhatsApp / Telepon (opsional)
+                    <label
+                      htmlFor="co-phone"
+                      className="block text-xs font-extrabold text-[#14141A] mb-1.5"
+                    >
+                      Nomor HP / WhatsApp (opsional)
                     </label>
                     <input
                       id="co-phone"
@@ -306,8 +511,11 @@ export function CheckoutPage() {
                 </div>
 
                 <div>
-                  <label htmlFor="co-email" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
-                    Email untuk struk
+                  <label
+                    htmlFor="co-email"
+                    className="block text-xs font-extrabold text-[#14141A] mb-1.5"
+                  >
+                    Email untuk bukti transaksi
                   </label>
                   <input
                     id="co-email"
@@ -319,189 +527,121 @@ export function CheckoutPage() {
                   />
                 </div>
 
-                <div>
-                  <span className="block text-xs font-extrabold text-[#14141A] mb-2">
-                    Metode pembayaran
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setMethod('bank_transfer')}
-                      className={`p-4 text-left rounded-xl border-2 transition-all ${
-                        method === 'bank_transfer'
-                          ? 'border-[#14141A] bg-[#F7CE38] shadow-[3px_3px_0_#14141A]'
-                          : 'border-[#14141A]/50 bg-[#F5F0E6] hover:border-[#14141A]'
-                      }`}
-                    >
-                      <p className="text-sm font-extrabold text-[#14141A] inline-flex items-center gap-2">
-                        <CreditCard className="w-4 h-4" />
-                        Transfer Bank Manual
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-[#14141A]/80">
-                        Transfer &amp; unggah bukti
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMethod('qris')}
-                      className={`p-4 text-left rounded-xl border-2 transition-all ${
-                        method === 'qris'
-                          ? 'border-[#14141A] bg-[#A6EE9D] shadow-[3px_3px_0_#14141A]'
-                          : 'border-[#14141A]/50 bg-[#F5F0E6] hover:border-[#14141A]'
-                      }`}
-                    >
-                      <p className="text-sm font-extrabold text-[#14141A] inline-flex items-center gap-2">
-                        <QrCode className="w-4 h-4" />
-                        QRIS Manual
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-[#14141A]/80">
-                        Pindai kode QRIS merchant
-                      </p>
-                    </button>
+                <div className="p-4 rounded-xl border-2 border-[#14141A] bg-[#A6EE9D] shadow-[3px_3px_0_#14141A] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-extrabold text-[#14141A] inline-flex items-center gap-2">
+                      <CreditCard className="w-4 h-4" />
+                      Metode Pembayaran: Midtrans
+                    </p>
+                    {midtransCfg && (
+                      <span className="px-2 py-0.5 text-[10px] font-extrabold bg-[#FFFDF8] border border-[#14141A] rounded-md uppercase">
+                        {midtransCfg.isProduction ? 'Live' : 'Sandbox'}
+                      </span>
+                    )}
                   </div>
+                  <p className="text-xs font-medium text-[#14141A]/85 leading-relaxed">
+                    Pilih QRIS, Virtual Account (BCA, BNI, BRI, Mandiri, Permata), E-Wallet (GoPay, ShopeePay), atau Kartu setelah popup Midtrans terbuka.
+                  </p>
                 </div>
 
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="nb-btn w-full py-3 text-sm font-extrabold bg-[#27B0DF] text-[#14141A] disabled:opacity-60"
+                  disabled={submitting || !midtransCfg?.enabled}
+                  className="nb-btn w-full py-3.5 text-sm font-extrabold bg-[#27B0DF] text-[#14141A] disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  {submitting ? 'Membuat Pesanan...' : `Buat Pesanan · ${formatIDR(price)}`}
+                  {submitting
+                    ? 'Membuka Midtrans...'
+                    : `Bayar dengan Midtrans · ${formatIDR(price)}`}
                 </button>
               </form>
-            ) : createdOrder.status === 'payment_submitted' ? (
-              <div className="nb-panel bg-[#A6EE9D] p-7 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 className="w-7 h-7 text-[#14141A]" />
-                  <h2 className="font-display text-2xl font-extrabold text-[#14141A]">
-                    Bukti Pembayaran Terkirim
-                  </h2>
-                </div>
-                <p className="text-sm font-medium text-[#14141A] leading-relaxed">
-                  Pesanan <span className="font-mono font-extrabold">{createdOrder.orderNumber}</span> sedang menunggu verifikasi manual oleh admin SAPA TECH. Setelah ditandai <strong>Lunas</strong>, tombol unduhan akan terbuka otomatis di akun Anda.
-                </p>
-                <Link
-                  to="/account"
-                  className="nb-btn inline-block px-5 py-2.5 text-sm font-extrabold bg-[#FFFDF8] text-[#14141A]"
-                >
-                  Lihat Pesanan Saya
-                </Link>
-              </div>
             ) : (
-              <div className="space-y-6">
-                <div className="nb-panel bg-[#F7CE38] p-6 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="nb-panel bg-[#FFFDF8] p-6 sm:p-7 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-dashed border-[#14141A]/20">
+                  <div className="flex items-center gap-2.5">
+                    <Clock className="w-5 h-5 text-[#4356D6]" />
                     <h2 className="font-display text-lg font-extrabold text-[#14141A]">
-                      2. Petunjuk pembayaran
+                      Selesaikan Pembayaran Midtrans
                     </h2>
-                    <span className="font-mono text-xs font-extrabold px-2.5 py-1 bg-[#FFFDF8] border-2 border-[#14141A] rounded-lg">
-                      {createdOrder.orderNumber}
+                  </div>
+                  <span className="font-mono text-xs font-extrabold px-2.5 py-1 bg-[#F7CE38] border-2 border-[#14141A] rounded-lg">
+                    {createdOrder.orderNumber}
+                  </span>
+                </div>
+
+                <div className="p-4 rounded-xl border-2 border-[#14141A] bg-[#F5F0E6] text-xs space-y-1.5">
+                  <div className="flex justify-between gap-3">
+                    <span className="font-bold text-[#52525B]">Total Tagihan</span>
+                    <span className="font-mono font-extrabold text-[#14141A]">
+                      {formatIDR(createdOrder.amount)}
                     </span>
                   </div>
-                  <p className="text-sm text-[#14141A] font-mono tabular-nums">
-                    Total tagihan: <strong>{formatIDR(createdOrder.amount)}</strong>
-                  </p>
-
-                  {createdOrder.paymentMethod === 'bank_transfer' ? (
-                    paySettings?.bankAccountNumber ? (
-                      <dl className="pt-3 border-t-2 border-dashed border-[#14141A]/30 text-sm space-y-1.5 bg-[#FFFDF8] p-4 rounded-xl border-2 border-[#14141A]">
-                        <div className="flex justify-between gap-3"><dt className="font-bold text-[#52525B]">Bank</dt><dd className="font-extrabold">{paySettings.bankName}</dd></div>
-                        <div className="flex justify-between gap-3"><dt className="font-bold text-[#52525B]">Nomor Rekening</dt><dd className="font-mono font-extrabold">{paySettings.bankAccountNumber}</dd></div>
-                        <div className="flex justify-between gap-3"><dt className="font-bold text-[#52525B]">Atas Nama</dt><dd className="font-extrabold">{paySettings.bankAccountHolder}</dd></div>
-                      </dl>
-                    ) : (
-                      <p className="pt-3 border-t-2 border-dashed border-[#14141A]/30 text-xs font-bold text-[#14141A]">
-                        Detail rekening bank belum diatur. Lengkapi di menu Admin &gt; Pengaturan sebelum menerima transfer langsung.
-                      </p>
-                    )
-                  ) : paySettings?.qrisImageUrl ? (
-                    <div className="pt-3 border-t-2 border-dashed border-[#14141A]/30">
-                      <SafeImage
-                        src={paySettings.qrisImageUrl}
-                        alt="Kode pembayaran QRIS merchant"
-                        className="max-w-xs border-2 border-[#14141A] rounded-xl bg-white p-2 shadow-[3px_3px_0_#14141A]"
-                      />
+                  <div className="flex justify-between gap-3">
+                    <span className="font-bold text-[#52525B]">Status Terkini</span>
+                    <span className="font-mono font-extrabold text-[#4356D6] uppercase">
+                      {txStatus?.transactionStatus || 'awaiting_payment'}
+                    </span>
+                  </div>
+                  {txStatus?.paymentType && (
+                    <div className="flex justify-between gap-3">
+                      <span className="font-bold text-[#52525B]">Kanal</span>
+                      <span className="font-extrabold text-[#14141A]">
+                        {formatPaymentType(txStatus.paymentType)}
+                      </span>
                     </div>
-                  ) : (
-                    <p className="pt-3 border-t-2 border-dashed border-[#14141A]/30 text-xs font-bold text-[#14141A]">
-                      Kode QRIS merchant belum diatur. Tambahkan URL gambar QRIS yang valid di menu Admin &gt; Pengaturan.
-                    </p>
                   )}
                 </div>
 
-                <form onSubmit={handleSubmitProof} className="nb-panel bg-[#FFFDF8] p-6 sm:p-7 space-y-4">
-                  <h2 className="font-display text-lg font-extrabold text-[#14141A]">
-                    3. Unggah bukti pembayaran
-                  </h2>
-
-                  <div>
-                    <label htmlFor="pay-sender" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
-                      Nama pemilik rekening pengirim
-                    </label>
-                    <input
-                      id="pay-sender"
-                      required
-                      value={senderName}
-                      onChange={(e) => setSenderName(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm font-medium bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="pay-file" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
-                      File bukti transfer (JPG, PNG, atau PDF — maks 5 MB)
-                    </label>
-                    <label
-                      htmlFor="pay-file"
-                      className="flex items-center gap-3 px-4 py-3 border-2 border-dashed border-[#14141A] rounded-xl bg-[#F5F0E6] text-xs font-bold text-[#14141A] cursor-pointer hover:bg-[#A6EE9D]/40"
+                <div className="flex flex-wrap gap-3">
+                  {snapToken && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void openSnapPopup(snapToken, createdOrder.orderNumber, redirectUrl)
+                      }
+                      className="nb-btn px-5 py-2.5 text-sm font-extrabold bg-[#F7CE38] text-[#14141A]"
                     >
-                      <Upload className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{proofFile ? proofFile.name : 'Pilih gambar bukti atau PDF'}</span>
-                      <input
-                        id="pay-file"
-                        type="file"
-                        accept="image/*,application/pdf"
-                        className="sr-only"
-                        onChange={(e) => setProofFile(e.target.files?.[0] || null)}
-                      />
-                    </label>
-                  </div>
+                      Buka Popup Midtrans
+                    </button>
+                  )}
 
-                  <div>
-                    <label htmlFor="pay-url" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
-                      Atau tempel URL gambar bukti (https://...)
-                    </label>
-                    <input
-                      id="pay-url"
-                      type="url"
-                      value={proofUrl}
-                      onChange={(e) => setProofUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="pay-note" className="block text-xs font-extrabold text-[#14141A] mb-1.5">
-                      Catatan (opsional)
-                    </label>
-                    <input
-                      id="pay-note"
-                      value={proofNote}
-                      onChange={(e) => setProofNote(e.target.value)}
-                      placeholder="Waktu transfer atau nomor referensi"
-                      className="w-full px-3.5 py-2.5 text-sm font-medium bg-[#F5F0E6] border-2 border-[#14141A] rounded-xl focus:outline-none focus:bg-white focus:shadow-[3px_3px_0_#4356D6] transition-shadow"
-                    />
-                  </div>
+                  {redirectUrl && (
+                    <a
+                      href={redirectUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="nb-btn inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-extrabold bg-[#27B0DF] text-[#14141A]"
+                    >
+                      Halaman Midtrans
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  )}
 
                   <button
-                    type="submit"
-                    disabled={submitting}
-                    className="nb-btn w-full py-3 text-sm font-extrabold bg-[#A6EE9D] text-[#14141A] disabled:opacity-60"
+                    type="button"
+                    disabled={checkingStatus}
+                    onClick={() => void checkMidtransStatus(createdOrder.orderNumber, false)}
+                    className="nb-btn inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-extrabold bg-[#A6EE9D] text-[#14141A] disabled:opacity-60"
                   >
-                    {submitting ? 'Mengirim Bukti...' : 'Kirim Bukti Pembayaran'}
+                    <RefreshCw className={`w-4 h-4 ${checkingStatus ? 'animate-spin' : ''}`} />
+                    {checkingStatus ? 'Memeriksa...' : 'Cek Status Pembayaran'}
                   </button>
-                </form>
+                </div>
+
+                <div className="pt-2 border-t border-dashed border-[#14141A]/20 flex items-center justify-between gap-3 text-xs">
+                  <Link to="/account" className="font-extrabold text-[#4356D6] hover:underline">
+                    Lihat riwayat di Akun Saya
+                  </Link>
+                  {!snapToken && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={(e) => void handlePayWithMidtrans(e as unknown as FormEvent)}
+                      className="font-extrabold text-[#14141A] underline"
+                    >
+                      Buat Ulang Token Snap
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -532,7 +672,7 @@ export function CheckoutPage() {
             <div className="flex items-start gap-2.5 text-xs font-semibold text-[#14141A]/90 bg-[#FFFDF8] p-3.5 rounded-xl border-2 border-[#14141A]">
               <ShieldCheck className="w-4 h-4 text-[#4356D6] shrink-0 mt-0.5" />
               <span>
-                Pesanan tidak pernah otomatis ditandai lunas. Unduhan hanya terbuka setelah verifikasi resmi dari admin.
+                Nominal transaksi dihitung ulang di sisi server dan setiap notifikasi pembayaran diverifikasi dengan tanda tangan digital Midtrans.
               </span>
             </div>
           </aside>

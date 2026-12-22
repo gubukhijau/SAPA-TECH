@@ -19,6 +19,8 @@ import { LegalPage } from './pages/LegalPage';
 import { SitemapPage } from './pages/SitemapPage';
 import { AdminPage } from './pages/AdminPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { PaymentFinishPage } from './pages/PaymentFinishPage';
+import { MidtransEndpointPage } from './pages/MidtransEndpointPage';
 import { RuntimeSiteConfigLoader } from './components/RuntimeSiteConfigLoader';
 
 function ScrollToTop() {
@@ -50,6 +52,10 @@ function AppShell() {
             <Route path="/store" element={<StorePage mode="all" />} />
             <Route path="/store/:slug" element={<ProductDetailPage />} />
             <Route path="/checkout/:slug" element={<CheckoutPage />} />
+            <Route path="/payment/finish" element={<PaymentFinishPage />} />
+            <Route path="/payment/notification" element={<MidtransEndpointPage kind="notification" />} />
+            <Route path="/payment/recurring" element={<MidtransEndpointPage kind="recurring" />} />
+            <Route path="/payment/account-linking" element={<MidtransEndpointPage kind="account-linking" />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/admin" element={<AdminPage />} />

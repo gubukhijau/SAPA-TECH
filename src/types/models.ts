@@ -10,7 +10,7 @@ export type OrderStatus =
   | 'paid'
   | 'rejected'
   | 'cancelled';
-export type PaymentMethod = 'bank_transfer' | 'qris';
+export type PaymentMethod = 'midtrans' | 'bank_transfer' | 'qris';
 
 export interface UserProfile {
   id: string;
@@ -133,6 +133,9 @@ export interface Order {
   paymentProofUrl?: string;
   paymentNote?: string;
   adminNote?: string;
+  midtransToken?: string;
+  midtransRedirectUrl?: string;
+  midtransTransactionStatus?: string;
   createdAt?: Timestamp | Date | string;
   updatedAt?: Timestamp | Date | string;
 }
@@ -211,6 +214,15 @@ export interface SiteSettings {
   bankAccountNumber?: string;
   bankAccountHolder?: string;
   qrisImageUrl?: string;
+  midtransEnabled?: boolean;
+  midtransIsProduction?: boolean;
+  midtransMerchantId?: string;
+  midtransClientKey?: string;
+  midtransServerKey?: string;
+  midtransFinishUrl?: string;
+  midtransNotificationUrl?: string;
+  midtransRecurringUrl?: string;
+  midtransAccountLinkingUrl?: string;
   gaMeasurementId?: string;
   searchConsoleVerification?: string;
   createdAt?: Timestamp | Date | string;

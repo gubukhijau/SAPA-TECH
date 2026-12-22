@@ -1,7 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, ExternalLink, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { auth, db } from '../../lib/firebase';
 import { useToast } from '../../context/ToastContext';
 import { useSiteBrand } from '../../context/SiteBrandContext';
 import { extractAdClientId } from '../../lib/adsense';
@@ -591,12 +601,13 @@ export function GeneralSettingsPanel({
     payment || {
       id: 'payment',
       siteName: 'SAPA TECH',
-      tagline: 'Pengaturan Pembayaran Manual',
+      tagline: 'Pengaturan Payment Gateway Midtrans',
       domain: 'https://sapatech.cloud',
-      bankName: '',
-      bankAccountNumber: '',
-      bankAccountHolder: '',
-      qrisImageUrl: '',
+      midtransEnabled: false,
+      midtransIsProduction: false,
+      midtransMerchantId: '',
+      midtransClientKey: '',
+      midtransServerKey: '',
     },
   );
 
@@ -612,6 +623,53 @@ export function GeneralSettingsPanel({
     },
   );
   const [saving, setSaving] = useState(false);
+  const [showServerKey, setShowServerKey] = useState(false);
+  const [midtransRuntime, setMidtransRuntime] = useState<{
+    enabled: boolean;
+    isProduction: boolean;
+    serverKeyConfigured: boolean;
+    source: 'env' | 'settings' | 'none';
+  } | null>(null);
+
+  const baseDomain = (general.domain || 'https://sapatech.cloud').trim().replace(/\/+$/, '');
+  const effectiveFinishUrl = (pay.midtransFinishUrl || '').trim() || `${baseDomain}/payment/finish`;
+  const effectiveNotificationUrl = (pay.midtransNotificationUrl || '').trim() || `${baseDomain}/api/midtrans/webhook`;
+  const effectiveRecurringUrl = (pay.midtransRecurringUrl || '').trim() || `${baseDomain}/api/midtrans/recurring`;
+  const effectiveAccountLinkingUrl = (pay.midtransAccountLinkingUrl || '').trim() || `${baseDomain}/api/midtrans/account-linking`;
+
+  const syncMidtransToServer = async (cfg: SiteSettings, appUrl?: string) => {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return null;
+    const resolvedBase = (appUrl || cfg.domain || 'https://sapatech.cloud').trim().replace(/\/+$/, '');
+    const resp = await fetch('/api/midtrans/sync-config', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        appUrl: resolvedBase,
+        enabled: Boolean(cfg.midtransEnabled),
+        isProduction: Boolean(cfg.midtransIsProduction),
+        merchantId: (cfg.midtransMerchantId || '').trim(),
+        clientKey: (cfg.midtransClientKey || '').trim(),
+        serverKey: (cfg.midtransServerKey || '').trim(),
+        finishUrl: (cfg.midtransFinishUrl || '').trim() || `${resolvedBase}/payment/finish`,
+        notificationUrl: (cfg.midtransNotificationUrl || '').trim() || `${resolvedBase}/api/midtrans/webhook`,
+        recurringUrl: (cfg.midtransRecurringUrl || '').trim() || `${resolvedBase}/api/midtrans/recurring`,
+        accountLinkingUrl: (cfg.midtransAccountLinkingUrl || '').trim() || `${resolvedBase}/api/midtrans/account-linking`,
+      }),
+    });
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      throw new Error(errData?.error || 'Gagal menyinkronkan konfigurasi Midtrans ke server.');
+    }
+    const data = await resp.json();
+    if (data?.config) {
+      setMidtransRuntime(data.config);
+    }
+    return data?.config || null;
+  };
 
   useEffect(() => {
     if (site) setGeneral(site);
@@ -624,6 +682,58 @@ export function GeneralSettingsPanel({
   useEffect(() => {
     if (seo) setSeoForm(seo);
   }, [seo]);
+
+  useEffect(() => {
+    let active = true;
+    async function checkRuntime() {
+      try {
+        const resp = await fetch('/api/midtrans/config');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!active) return;
+        setMidtransRuntime(data);
+        if (
+          data?.source === 'none' &&
+          payment?.midtransClientKey &&
+          payment?.midtransServerKey
+        ) {
+          await syncMidtransToServer(payment, general.domain).catch(() => null);
+        }
+      } catch {
+        // Ignore silent status check errors
+      }
+    }
+    void checkRuntime();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payment?.midtransClientKey, payment?.midtransServerKey, payment?.midtransEnabled, payment?.midtransIsProduction]);
+
+  const handleCopyText = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      showToast(`${label} berhasil disalin.`, 'success');
+    } catch {
+      showToast(`Gagal menyalin ${label}.`, 'error');
+    }
+  };
+
+  const handleCopyEnvTemplate = async () => {
+    const lines = [
+      `APP_URL="${baseDomain}"`,
+      `MIDTRANS_ENABLED=${Boolean(pay.midtransEnabled)}`,
+      `MIDTRANS_IS_PRODUCTION=${Boolean(pay.midtransIsProduction)}`,
+      `MIDTRANS_MERCHANT_ID=${(pay.midtransMerchantId || '').trim()}`,
+      `MIDTRANS_CLIENT_KEY=${(pay.midtransClientKey || '').trim()}`,
+      `MIDTRANS_SERVER_KEY=${(pay.midtransServerKey || '').trim()}`,
+      `MIDTRANS_FINISH_URL="${effectiveFinishUrl}"`,
+      `MIDTRANS_NOTIFICATION_URL="${effectiveNotificationUrl}"`,
+      `MIDTRANS_RECURRING_URL="${effectiveRecurringUrl}"`,
+      `MIDTRANS_ACCOUNT_LINKING_URL="${effectiveAccountLinkingUrl}"`,
+    ].join('\n');
+    await handleCopyText(lines, 'Format .env');
+  };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -647,6 +757,7 @@ export function GeneralSettingsPanel({
           .slice(0, 180),
         domain: (general.domain || existingGeneral?.domain || 'https://sapatech.cloud')
           .trim()
+          .replace(/\/+$/, '')
           .slice(0, 160),
         logoUrl: (existingGeneral?.logoUrl || general.logoUrl || '').trim().slice(0, 500),
         faviconUrl: (existingGeneral?.faviconUrl || general.faviconUrl || '').trim().slice(0, 500),
@@ -669,15 +780,21 @@ export function GeneralSettingsPanel({
         searchConsoleVerification: (general.searchConsoleVerification || '').trim().slice(0, 120),
       };
 
+      const cleanBase = cleanGeneral.domain || 'https://sapatech.cloud';
       const cleanPay: SiteSettings = {
         id: 'payment',
         siteName: (pay.siteName || 'SAPA TECH').trim().slice(0, 80),
-        tagline: (pay.tagline || 'Pengaturan Pembayaran Manual').trim().slice(0, 180),
-        domain: (pay.domain || 'https://sapatech.cloud').trim().slice(0, 160),
-        bankName: (pay.bankName || '').trim().slice(0, 100),
-        bankAccountNumber: (pay.bankAccountNumber || '').trim().slice(0, 60),
-        bankAccountHolder: (pay.bankAccountHolder || '').trim().slice(0, 120),
-        qrisImageUrl: (pay.qrisImageUrl || '').trim().slice(0, 500),
+        tagline: 'Pengaturan Payment Gateway Midtrans',
+        domain: cleanBase.slice(0, 160),
+        midtransEnabled: Boolean(pay.midtransEnabled),
+        midtransIsProduction: Boolean(pay.midtransIsProduction),
+        midtransMerchantId: (pay.midtransMerchantId || '').trim().slice(0, 100),
+        midtransClientKey: (pay.midtransClientKey || '').trim().slice(0, 160),
+        midtransServerKey: (pay.midtransServerKey || '').trim().slice(0, 160),
+        midtransFinishUrl: (pay.midtransFinishUrl || '').trim().slice(0, 300) || `${cleanBase}/payment/finish`,
+        midtransNotificationUrl: (pay.midtransNotificationUrl || '').trim().slice(0, 300) || `${cleanBase}/api/midtrans/webhook`,
+        midtransRecurringUrl: (pay.midtransRecurringUrl || '').trim().slice(0, 300) || `${cleanBase}/api/midtrans/recurring`,
+        midtransAccountLinkingUrl: (pay.midtransAccountLinkingUrl || '').trim().slice(0, 300) || `${cleanBase}/api/midtrans/account-linking`,
       };
 
       const cleanSeo: SeoSettings = {
@@ -707,12 +824,18 @@ export function GeneralSettingsPanel({
         }),
       ]);
 
+      try {
+        await syncMidtransToServer(cleanPay, cleanGeneral.domain);
+      } catch (syncErr) {
+        console.warn('Sinkronisasi Midtrans runtime gagal:', syncErr);
+      }
+
       setGeneral(cleanGeneral);
       setPay(cleanPay);
       setSeoForm(cleanSeo);
       updateBrand(cleanGeneral);
       onSaved?.({ site: cleanGeneral, payment: cleanPay, seo: cleanSeo });
-      showToast('Pengaturan situs, pembayaran, dan SEO berhasil disimpan.', 'success');
+      showToast('Semua environment variable, API Midtrans, dan pengaturan SEO berhasil disimpan.', 'success');
     } catch (err) {
       console.error('Gagal menyimpan pengaturan:', err);
       showToast('Gagal menyimpan pengaturan.', 'error');
@@ -720,6 +843,57 @@ export function GeneralSettingsPanel({
       setSaving(false);
     }
   };
+
+  const runtimeLabel =
+    midtransRuntime?.source === 'env'
+      ? `Aktif dari Env (${midtransRuntime.isProduction ? 'Production' : 'Sandbox'})`
+      : midtransRuntime?.enabled
+        ? `Aktif (${midtransRuntime.isProduction ? 'Production' : 'Sandbox'})`
+        : midtransRuntime?.serverKeyConfigured
+          ? 'Tersimpan (Nonaktif)'
+          : 'Belum Dikonfigurasi';
+
+  const midtransUrlFields: {
+    key: 'midtransFinishUrl' | 'midtransNotificationUrl' | 'midtransRecurringUrl' | 'midtransAccountLinkingUrl';
+    label: string;
+    envName: string;
+    value: string;
+    placeholder: string;
+    pagePath: string;
+  }[] = [
+    {
+      key: 'midtransFinishUrl',
+      label: 'Finish Redirect URL',
+      envName: 'MIDTRANS_FINISH_URL',
+      value: pay.midtransFinishUrl || '',
+      placeholder: `${baseDomain}/payment/finish`,
+      pagePath: '/payment/finish',
+    },
+    {
+      key: 'midtransNotificationUrl',
+      label: 'Payment Notification URL Endpoint',
+      envName: 'MIDTRANS_NOTIFICATION_URL',
+      value: pay.midtransNotificationUrl || '',
+      placeholder: `${baseDomain}/api/midtrans/webhook`,
+      pagePath: '/payment/notification',
+    },
+    {
+      key: 'midtransRecurringUrl',
+      label: 'Recurring Payment Notification URL',
+      envName: 'MIDTRANS_RECURRING_URL',
+      value: pay.midtransRecurringUrl || '',
+      placeholder: `${baseDomain}/api/midtrans/recurring`,
+      pagePath: '/payment/recurring',
+    },
+    {
+      key: 'midtransAccountLinkingUrl',
+      label: 'Account Linking Notification URL',
+      envName: 'MIDTRANS_ACCOUNT_LINKING_URL',
+      value: pay.midtransAccountLinkingUrl || '',
+      placeholder: `${baseDomain}/api/midtrans/account-linking`,
+      pagePath: '/payment/account-linking',
+    },
+  ];
 
   return (
     <form onSubmit={handleSave} className="space-y-6 max-w-3xl">
@@ -737,13 +911,207 @@ export function GeneralSettingsPanel({
         </label>
       </div>
 
-      <div className="nb-panel bg-[#A6EE9D] p-6 space-y-4">
-        <h3 className="font-display text-base font-extrabold text-[#14141A]">Instruksi Pembayaran Manual</h3>
+      {/* All Environment Variables & Midtrans Snap API Configuration */}
+      <div className="nb-panel bg-[#A6EE9D] p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b-2 border-dashed border-[#14141A]/25">
+          <div className="flex items-start gap-2.5">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#F7CE38] border-2 border-[#14141A] shadow-[2px_2px_0_#14141A] shrink-0">
+              <CreditCard className="w-5 h-5 text-[#14141A]" />
+            </span>
+            <div>
+              <h3 className="font-display text-base font-extrabold text-[#14141A]">
+                Environment Variable &amp; API Midtrans
+              </h3>
+              <p className="text-xs font-medium text-[#14141A]/80 mt-0.5">
+                Semua variabel lingkungan aplikasi dan konfigurasi pembayaran Midtrans dikelola dari sini.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-block px-2.5 py-1 text-[11px] font-extrabold border-2 border-[#14141A] rounded-lg ${
+                midtransRuntime?.enabled ? 'bg-[#FFFDF8] text-[#14141A]' : 'bg-[#F7CE38] text-[#14141A]'
+              }`}
+            >
+              {runtimeLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyEnvTemplate()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-extrabold bg-[#FFFDF8] border-2 border-[#14141A] rounded-lg hover:bg-[#27B0DF]"
+            >
+              <Copy className="w-3 h-3" />
+              Salin .env
+            </button>
+          </div>
+        </div>
+
+        {/* APP_URL */}
+        <div className="bg-[#FFFDF8] border-2 border-[#14141A] rounded-xl p-4 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-extrabold text-[#14141A]">
+              URL Utama Website (<code className="font-mono text-[#4356D6]">APP_URL</code>)
+            </label>
+          </div>
+          <input
+            type="url"
+            maxLength={160}
+            value={general.domain || ''}
+            onChange={(e) => setGeneral({ ...general, domain: e.target.value })}
+            placeholder="https://sapatech.cloud"
+            className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]"
+          />
+          <p className="text-[11px] font-medium text-[#52525B]">
+            Digunakan sebagai basis otomatis untuk URL redirect, webhook, sitemap, dan robots.txt.
+          </p>
+        </div>
+
+        {/* MIDTRANS_ENABLED & MIDTRANS_IS_PRODUCTION */}
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-[#FFFDF8] border-2 border-[#14141A] rounded-xl p-4">
+          <label className="flex items-center gap-2.5 text-xs font-extrabold text-[#14141A] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(pay.midtransEnabled)}
+              onChange={(e) => setPay({ ...pay, midtransEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#14141A]"
+            />
+            Aktifkan Midtrans (<code className="font-mono text-[#4356D6]">MIDTRANS_ENABLED</code>)
+          </label>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-mono font-bold text-[#52525B]">MIDTRANS_IS_PRODUCTION</span>
+            <div className="inline-flex items-center gap-1 p-1 bg-[#F5F0E6] border-2 border-[#14141A] rounded-lg">
+              <button
+                type="button"
+                onClick={() => setPay({ ...pay, midtransIsProduction: false })}
+                className={`px-3 py-1 text-xs font-extrabold rounded-md transition-colors ${
+                  !pay.midtransIsProduction
+                    ? 'bg-[#F7CE38] text-[#14141A] border border-[#14141A]'
+                    : 'text-[#52525B] hover:text-[#14141A]'
+                }`}
+              >
+                Sandbox
+              </button>
+              <button
+                type="button"
+                onClick={() => setPay({ ...pay, midtransIsProduction: true })}
+                className={`px-3 py-1 text-xs font-extrabold rounded-md transition-colors ${
+                  pay.midtransIsProduction
+                    ? 'bg-[#F46024] text-white border border-[#14141A]'
+                    : 'text-[#52525B] hover:text-[#14141A]'
+                }`}
+              >
+                Production
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* MIDTRANS Keys */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <input value={pay.bankName || ''} onChange={(e) => setPay({ ...pay, bankName: e.target.value })} placeholder="Nama Bank (mis. BCA / Mandiri)" className="px-3 py-2 text-sm border-2 border-[#14141A] rounded-lg bg-[#FFFDF8]" />
-          <input value={pay.bankAccountNumber || ''} onChange={(e) => setPay({ ...pay, bankAccountNumber: e.target.value })} placeholder="Nomor Rekening" className="px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#FFFDF8]" />
-          <input value={pay.bankAccountHolder || ''} onChange={(e) => setPay({ ...pay, bankAccountHolder: e.target.value })} placeholder="Nama Pemilik Rekening" className="px-3 py-2 text-sm border-2 border-[#14141A] rounded-lg bg-[#FFFDF8]" />
-          <input value={pay.qrisImageUrl || ''} onChange={(e) => setPay({ ...pay, qrisImageUrl: e.target.value })} placeholder="URL Gambar QRIS Valid (https://...)" className="px-3 py-2 text-sm border-2 border-[#14141A] rounded-lg bg-[#FFFDF8]" />
+          <div>
+            <label className="block text-xs font-extrabold text-[#14141A] mb-1">
+              Merchant ID (<code className="font-mono text-[#4356D6]">MIDTRANS_MERCHANT_ID</code>)
+            </label>
+            <input
+              maxLength={100}
+              value={pay.midtransMerchantId || ''}
+              onChange={(e) => setPay({ ...pay, midtransMerchantId: e.target.value })}
+              placeholder="G123456789"
+              className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#FFFDF8]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-extrabold text-[#14141A] mb-1">
+              Client Key (<code className="font-mono text-[#4356D6]">MIDTRANS_CLIENT_KEY</code>)
+            </label>
+            <input
+              maxLength={160}
+              value={pay.midtransClientKey || ''}
+              onChange={(e) => setPay({ ...pay, midtransClientKey: e.target.value })}
+              placeholder={pay.midtransIsProduction ? 'Mid-client-...' : 'SB-Mid-client-...'}
+              className="w-full px-3 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#FFFDF8]"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-extrabold text-[#14141A] mb-1">
+              Server Key (<code className="font-mono text-[#4356D6]">MIDTRANS_SERVER_KEY</code>) — Rahasia (Khusus Admin)
+            </label>
+            <div className="relative">
+              <input
+                type={showServerKey ? 'text' : 'password'}
+                maxLength={160}
+                autoComplete="new-password"
+                value={pay.midtransServerKey || ''}
+                onChange={(e) => setPay({ ...pay, midtransServerKey: e.target.value })}
+                placeholder={pay.midtransIsProduction ? 'Mid-server-...' : 'SB-Mid-server-...'}
+                className="w-full pl-3 pr-10 py-2 text-sm font-mono border-2 border-[#14141A] rounded-lg bg-[#FFFDF8]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowServerKey((v) => !v)}
+                aria-label={showServerKey ? 'Sembunyikan Server Key' : 'Tampilkan Server Key'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#52525B] hover:text-[#14141A]"
+              >
+                {showServerKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* All 4 Midtrans Redirect & Notification URLs */}
+        <div className="bg-[#FFFDF8] border-2 border-[#14141A] rounded-xl p-4 sm:p-5 space-y-4">
+          <p className="text-xs font-extrabold text-[#14141A] uppercase tracking-wide">
+            Redirect &amp; Notification URL Endpoints
+          </p>
+
+          {midtransUrlFields.map((field) => {
+            const copyTarget = (field.value || '').trim() || field.placeholder;
+            return (
+              <div key={field.key} className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-extrabold text-[#14141A]">
+                    {field.label} (<code className="font-mono text-[#4356D6]">{field.envName}</code>)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <a
+                      href={field.pagePath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold bg-[#F5F0E6] border border-[#14141A] rounded-md hover:bg-[#27B0DF]"
+                    >
+                      Buka
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText(copyTarget, field.label)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold bg-[#F7CE38] border border-[#14141A] rounded-md hover:bg-[#A6EE9D]"
+                    >
+                      <Copy className="w-3 h-3" />
+                      Salin
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="url"
+                  maxLength={300}
+                  value={field.value}
+                  onChange={(e) => setPay({ ...pay, [field.key]: e.target.value })}
+                  placeholder={field.placeholder}
+                  className="w-full px-3 py-2 text-xs font-mono border-2 border-[#14141A] rounded-lg bg-[#F5F0E6]"
+                />
+              </div>
+            );
+          })}
+
+          <div className="flex items-start gap-2 text-[11px] font-medium text-[#52525B] pt-2 border-t border-dashed border-[#14141A]/20">
+            <ShieldCheck className="w-4 h-4 text-[#4356D6] shrink-0 mt-0.5" />
+            <span>
+              Tempel URL di atas ke <strong>Dashboard Midtrans &gt; Settings &gt; Configuration</strong> (Finish Redirect URL, Payment Notification URL, Recurring Notification URL, dan Account Linking Notification URL). Server Key tidak pernah dikirim ke browser pembeli. Jika dikosongkan, setiap URL otomatis mengikuti <code className="font-mono font-bold text-[#14141A]">APP_URL</code>.
+            </span>
+          </div>
         </div>
       </div>
 

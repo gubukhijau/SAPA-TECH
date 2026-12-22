@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bookmark, Download, LayoutDashboard, LogOut, Package, Trash2, User } from 'lucide-react';
+import {
+  Bookmark,
+  Download,
+  LayoutDashboard,
+  LogOut,
+  MessageCircle,
+  Package,
+  Trash2,
+  User,
+} from 'lucide-react';
 import {
   collection,
   deleteDoc,
@@ -15,6 +24,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
+import { useSiteBrand } from '../context/SiteBrandContext';
 import { useToast } from '../context/ToastContext';
 import { formatDate, formatIDR, isSafeUrl, makeId, updatePageMeta } from '../lib/utils';
 import type { DownloadRecord, FavoriteItem, Order } from '../types/models';
@@ -25,8 +35,16 @@ import {
   SparkleYellow,
 } from '../components/NeoDecorations';
 
+function formatWhatsAppDigits(raw?: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  return digits;
+}
+
 export function AccountPage() {
   const { user, profile, role, isAdmin, authReady, logout, refreshProfile } = useAuth();
+  const { brand } = useSiteBrand();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -153,6 +171,37 @@ export function AccountPage() {
     .toUpperCase();
   const roleLabel =
     role === 'super_admin' ? 'Super Admin' : role === 'author' ? 'Penulis' : 'Pelanggan';
+  const adminWaDigits = formatWhatsAppDigits(brand.whatsappNumber);
+
+  const buildOrderWaUrl = (ord?: Order): string => {
+    if (adminWaDigits.length < 8) return '';
+    const buyerName = ord?.customerName || profile?.displayName || user.displayName || 'Pelanggan';
+    const buyerEmail = ord?.customerEmail || user.email || '-';
+    const lines = ord
+      ? [
+          `Halo Admin ${brand.siteName || 'SAPA TECH'}, saya ingin mengonfirmasi pembelian produk digital:`,
+          '',
+          `No. Pesanan: ${ord.orderNumber}`,
+          `Produk: ${ord.productName}`,
+          `Total: ${formatIDR(ord.amount)}`,
+          `Metode: ${ord.paymentMethod === 'midtrans' ? 'Midtrans' : ord.paymentMethod === 'qris' ? 'QRIS' : 'Transfer Bank'}`,
+          `Nama: ${buyerName}`,
+          `Email: ${buyerEmail}`,
+          '',
+          'Mohon bantuannya untuk verifikasi pembayaran. Terima kasih.',
+        ]
+      : [
+          `Halo Admin ${brand.siteName || 'SAPA TECH'}, saya ingin mengonfirmasi pembelian produk digital.`,
+          `Nama: ${buyerName}`,
+          `Email: ${buyerEmail}`,
+          '',
+          'Mohon bantuannya untuk proses verifikasi. Terima kasih.',
+        ];
+    return `https://wa.me/${adminWaDigits}?text=${encodeURIComponent(lines.join('\n'))}`;
+  };
+
+  const pendingOrder = orders.find((o) => o.status !== 'paid');
+  const generalConfirmWaUrl = buildOrderWaUrl(pendingOrder);
 
   return (
     <div className="relative bg-[#F5F0E6] min-h-[75vh] text-[#14141A] overflow-x-clip">
@@ -271,11 +320,39 @@ export function AccountPage() {
           <div className="lg:col-span-8 space-y-6">
             {/* Orders */}
             <div className="nb-panel bg-[#FFFDF8] p-5 sm:p-6 space-y-4">
-              <div className="flex items-center gap-2.5">
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#F7CE38] border-2 border-[#14141A]">
-                  <Package className="w-4 h-4 text-[#14141A]" />
-                </span>
-                <h2 className="font-display text-xl font-extrabold text-[#14141A]">Pesanan Saya</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#F7CE38] border-2 border-[#14141A]">
+                    <Package className="w-4 h-4 text-[#14141A]" />
+                  </span>
+                  <h2 className="font-display text-xl font-extrabold text-[#14141A]">Pesanan Saya</h2>
+                </div>
+
+                {generalConfirmWaUrl ? (
+                  <a
+                    href={generalConfirmWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#A6EE9D] text-[#14141A] whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    Konfirmasi Pembelian
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      showToast(
+                        'Nomor WhatsApp admin belum diatur. Tambahkan di Admin > Profil & Identitas.',
+                        'info',
+                      )
+                    }
+                    className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#F5F0E6] text-[#14141A] whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    Konfirmasi Pembelian
+                  </button>
+                )}
               </div>
 
               {loading ? (
@@ -333,7 +410,7 @@ export function AccountPage() {
                                       : ord.status.replace('_', ' ')}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
                             {ord.status === 'paid' ? (
                               <button
                                 type="button"
@@ -343,10 +420,30 @@ export function AccountPage() {
                                 <Download className="w-3.5 h-3.5" />
                                 Unduh
                               </button>
+                            ) : buildOrderWaUrl(ord) ? (
+                              <a
+                                href={buildOrderWaUrl(ord)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#A6EE9D] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                Konfirmasi WA
+                              </a>
                             ) : (
-                              <span className="text-xs font-medium text-[#52525B]">
-                                Menunggu persetujuan
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  showToast(
+                                    'Nomor WhatsApp admin belum diatur. Tambahkan di Admin > Profil & Identitas.',
+                                    'info',
+                                  )
+                                }
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold bg-[#F5F0E6] text-[#52525B] border border-[#14141A] rounded-md hover:bg-[#F7CE38] hover:text-[#14141A]"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                Konfirmasi WA
+                              </button>
                             )}
                           </td>
                         </tr>

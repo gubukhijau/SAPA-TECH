@@ -38,7 +38,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { seedInitialWorkspaceData } from '../lib/seedData';
@@ -178,7 +178,41 @@ export function AdminPage() {
         if (pgSnap.status === 'fulfilled') setPages(pgSnap.value.docs.map((d) => d.data() as LegalPage));
         if (subSnap.status === 'fulfilled') setSubscribers(subSnap.value.docs.map((d) => d.data() as NewsletterSubscriber));
         if (genDoc.status === 'fulfilled' && genDoc.value.exists()) setSiteSettings(genDoc.value.data() as SiteSettings);
-        if (payDoc.status === 'fulfilled' && payDoc.value.exists()) setPaymentSettings(payDoc.value.data() as SiteSettings);
+        if (payDoc.status === 'fulfilled' && payDoc.value.exists()) {
+          const payData = payDoc.value.data() as SiteSettings;
+          setPaymentSettings(payData);
+          if (payData.midtransClientKey && payData.midtransServerKey) {
+            fetch('/api/midtrans/config')
+              .then((r) => (r.ok ? r.json() : null))
+              .then(async (cfg) => {
+                if (cfg?.source === 'none') {
+                  const idToken = await auth.currentUser?.getIdToken();
+                  if (idToken) {
+                    await fetch('/api/midtrans/sync-config', {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${idToken}`,
+                      },
+                      body: JSON.stringify({
+                        appUrl: payData.domain || '',
+                        enabled: Boolean(payData.midtransEnabled),
+                        isProduction: Boolean(payData.midtransIsProduction),
+                        merchantId: payData.midtransMerchantId || '',
+                        clientKey: payData.midtransClientKey || '',
+                        serverKey: payData.midtransServerKey || '',
+                        finishUrl: payData.midtransFinishUrl || '',
+                        notificationUrl: payData.midtransNotificationUrl || '',
+                        recurringUrl: payData.midtransRecurringUrl || '',
+                        accountLinkingUrl: payData.midtransAccountLinkingUrl || '',
+                      }),
+                    });
+                  }
+                }
+              })
+              .catch(() => null);
+          }
+        }
         if (adsDoc.status === 'fulfilled' && adsDoc.value.exists()) setAdsSettings(adsDoc.value.data() as AdsSettings);
         if (seoDoc.status === 'fulfilled' && seoDoc.value.exists()) setSeoSettings(seoDoc.value.data() as SeoSettings);
 
@@ -756,7 +790,11 @@ export function AdminPage() {
                           </td>
                           <td className="px-4 py-3 font-mono text-xs font-bold tabular-nums">{formatIDR(ord.amount)}</td>
                           <td className="px-4 py-3 text-xs">
-                            {ord.paymentProofUrl && isSafeUrl(ord.paymentProofUrl) ? (
+                            {ord.paymentMethod === 'midtrans' ? (
+                              <span className="inline-block px-2 py-0.5 text-[10px] font-extrabold bg-[#A6EE9D] border border-[#14141A] rounded-md">
+                                Midtrans
+                              </span>
+                            ) : ord.paymentProofUrl && isSafeUrl(ord.paymentProofUrl) ? (
                               <a href={ord.paymentProofUrl} target="_blank" rel="noopener noreferrer" className="font-bold text-[#4356D6] underline">
                                 Lihat bukti
                               </a>

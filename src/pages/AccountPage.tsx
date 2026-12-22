@@ -4,7 +4,6 @@ import {
   Bookmark,
   CreditCard,
   Download,
-  ExternalLink,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -62,7 +61,6 @@ export function AccountPage() {
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [resumingOrderId, setResumingOrderId] = useState('');
   const [popupOrderId, setPopupOrderId] = useState('');
   const [generatedPayUrls, setGeneratedPayUrls] = useState<Record<string, string>>({});
   const [generatedSnapTokens, setGeneratedSnapTokens] = useState<Record<string, string>>({});
@@ -280,7 +278,7 @@ export function AccountPage() {
           showToast('Popup gagal dimuat, membuka halaman pembayaran Midtrans...', 'info');
           window.location.assign(fallbackUrl);
         } else {
-          showToast('Popup Midtrans gagal dimuat. Coba tombol Lanjutkan Pembayaran.', 'error');
+          showToast('Popup Midtrans gagal dimuat. Silakan coba lagi.', 'error');
         }
         return;
       }
@@ -303,40 +301,6 @@ export function AccountPage() {
       showToast('Gagal membuka popup pembayaran Midtrans.', 'error');
     } finally {
       setPopupOrderId('');
-    }
-  };
-
-  const handleResumePayment = async (ord: Order) => {
-    const existingUrl = getOrderPaymentUrl(ord);
-    if (existingUrl) {
-      window.location.assign(existingUrl);
-      return;
-    }
-
-    setResumingOrderId(ord.id);
-    try {
-      const { ok, data } = await requestOrderTransaction(ord);
-      const nextUrl = String(data?.redirectUrl || '');
-      if (ok && data?.token) {
-        setGeneratedSnapTokens((prev) => ({ ...prev, [ord.id]: String(data.token).trim() }));
-      }
-      if (ok && isSafeMidtransUrl(nextUrl)) {
-        setGeneratedPayUrls((prev) => ({ ...prev, [ord.id]: nextUrl }));
-        window.location.assign(nextUrl);
-        return;
-      }
-
-      const errMsg = String(data?.error || '');
-      if (/already been taken/i.test(errMsg)) {
-        await handleAlreadyTakenOrder(ord);
-        return;
-      }
-
-      showToast(errMsg || 'Link pembayaran belum tersedia untuk pesanan ini.', 'error');
-    } catch {
-      showToast('Gagal membuka link pembayaran Midtrans.', 'error');
-    } finally {
-      setResumingOrderId('');
     }
   };
 
@@ -369,7 +333,6 @@ export function AccountPage() {
 
   const pendingOrder = orders.find((o) => o.status !== 'paid');
   const paidOrder = orders.find((o) => o.status === 'paid');
-  const pendingHeaderUrl = pendingOrder ? getOrderPaymentUrl(pendingOrder) : '';
   const contactAdminWaUrl = buildOrderWaUrl(paidOrder);
 
   return (
@@ -498,40 +461,15 @@ export function AccountPage() {
                 </div>
 
                 {pendingOrder ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={popupOrderId === pendingOrder.id}
-                      onClick={() => void handleOpenSnapPopup(pendingOrder)}
-                      className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#F7CE38] text-[#14141A] whitespace-nowrap disabled:opacity-60"
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      {popupOrderId === pendingOrder.id ? 'Membuka Popup...' : 'Popup Midtrans'}
-                    </button>
-                    {pendingHeaderUrl ? (
-                      <a
-                        href={pendingHeaderUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] whitespace-nowrap"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                        Lanjutkan Pembayaran
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={resumingOrderId === pendingOrder.id}
-                        onClick={() => void handleResumePayment(pendingOrder)}
-                        className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] whitespace-nowrap disabled:opacity-60"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                        {resumingOrderId === pendingOrder.id
-                          ? 'Membuka...'
-                          : 'Lanjutkan Pembayaran'}
-                      </button>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    disabled={popupOrderId === pendingOrder.id}
+                    onClick={() => void handleOpenSnapPopup(pendingOrder)}
+                    className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#F7CE38] text-[#14141A] whitespace-nowrap disabled:opacity-60"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    {popupOrderId === pendingOrder.id ? 'Membuka Popup...' : 'Popup Midtrans'}
+                  </button>
                 ) : contactAdminWaUrl ? (
                   <a
                     href={contactAdminWaUrl}
@@ -652,40 +590,15 @@ export function AccountPage() {
                                 )}
                               </div>
                             ) : (
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={popupOrderId === ord.id}
-                                  onClick={() => void handleOpenSnapPopup(ord)}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#F7CE38] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#A6EE9D] disabled:opacity-60"
-                                >
-                                  <CreditCard className="w-3.5 h-3.5" />
-                                  {popupOrderId === ord.id ? 'Membuka...' : 'Popup Midtrans'}
-                                </button>
-                                {getOrderPaymentUrl(ord) ? (
-                                  <a
-                                    href={getOrderPaymentUrl(ord)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38]"
-                                  >
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                    Lanjutkan Pembayaran
-                                  </a>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={resumingOrderId === ord.id}
-                                    onClick={() => void handleResumePayment(ord)}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#27B0DF] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#F7CE38] disabled:opacity-60"
-                                  >
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                    {resumingOrderId === ord.id
-                                      ? 'Membuka...'
-                                      : 'Lanjutkan Pembayaran'}
-                                  </button>
-                                )}
-                              </div>
+                              <button
+                                type="button"
+                                disabled={popupOrderId === ord.id}
+                                onClick={() => void handleOpenSnapPopup(ord)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#F7CE38] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#A6EE9D] disabled:opacity-60"
+                              >
+                                <CreditCard className="w-3.5 h-3.5" />
+                                {popupOrderId === ord.id ? 'Membuka...' : 'Popup Midtrans'}
+                              </button>
                             )}
                           </td>
                         </tr>

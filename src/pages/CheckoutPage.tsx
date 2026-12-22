@@ -238,14 +238,13 @@ export function CheckoutPage() {
 
       window.snap.pay(token, {
         onSuccess: () => {
-          void checkMidtransStatus(orderNumber, false);
+          navigate(`/payment/success?order_id=${encodeURIComponent(orderNumber)}`);
         },
         onPending: () => {
           void checkMidtransStatus(orderNumber, false);
         },
         onError: () => {
-          showToast('Pembayaran gagal atau dibatalkan oleh Midtrans.', 'error');
-          void checkMidtransStatus(orderNumber, true);
+          navigate(`/payment/failed?order_id=${encodeURIComponent(orderNumber)}&reason=payment_failed`);
         },
         onClose: () => {
           showToast(
@@ -256,7 +255,7 @@ export function CheckoutPage() {
         },
       });
     },
-    [midtransCfg, checkMidtransStatus, showToast],
+    [midtransCfg, checkMidtransStatus, showToast, navigate],
   );
 
   const handlePayWithMidtrans = async (e: FormEvent) => {

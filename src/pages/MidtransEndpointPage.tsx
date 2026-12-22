@@ -129,6 +129,12 @@ export function MidtransEndpointPage({ kind }: { kind: MidtransEndpointKind }) {
       <div className="max-w-[860px] mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16 relative z-10 space-y-6">
         {/* Quick navigation between all 4 Midtrans pages */}
         <div className="flex flex-wrap gap-2">
+          <Link to="/payment/success" className="nb-btn px-3 py-1.5 text-xs font-extrabold bg-[#FFFDF8] text-[#14141A]">
+            Successful Payment
+          </Link>
+          <Link to="/payment/failed" className="nb-btn px-3 py-1.5 text-xs font-extrabold bg-[#FFFDF8] text-[#14141A]">
+            Failed Payment
+          </Link>
           <Link to="/payment/finish" className="nb-btn px-3 py-1.5 text-xs font-extrabold bg-[#FFFDF8] text-[#14141A]">
             Finish Redirect
           </Link>

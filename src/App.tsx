@@ -20,6 +20,7 @@ import { SitemapPage } from './pages/SitemapPage';
 import { AdminPage } from './pages/AdminPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PaymentFinishPage } from './pages/PaymentFinishPage';
+import { PaymentResultPage } from './pages/PaymentResultPage';
 import { MidtransEndpointPage } from './pages/MidtransEndpointPage';
 import { RuntimeSiteConfigLoader } from './components/RuntimeSiteConfigLoader';
 
@@ -53,6 +54,8 @@ function AppShell() {
             <Route path="/store/:slug" element={<ProductDetailPage />} />
             <Route path="/checkout/:slug" element={<CheckoutPage />} />
             <Route path="/payment/finish" element={<PaymentFinishPage />} />
+            <Route path="/payment/success" element={<PaymentResultPage mode="success" />} />
+            <Route path="/payment/failed" element={<PaymentResultPage mode="failed" />} />
             <Route path="/payment/notification" element={<MidtransEndpointPage kind="notification" />} />
             <Route path="/payment/recurring" element={<MidtransEndpointPage kind="recurring" />} />
             <Route path="/payment/account-linking" element={<MidtransEndpointPage kind="account-linking" />} />

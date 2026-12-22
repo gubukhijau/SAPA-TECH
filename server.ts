@@ -8,6 +8,7 @@ import { createServer as createViteServer } from 'vite';
 import {
   createMidtransSnapTransaction,
   fetchMidtransStatus,
+  fetchMidtransStatusesBatch,
   getMidtransConfig,
   getPublicMidtransConfig,
   isMidtransOrderPaid,
@@ -149,6 +150,10 @@ const midtransSyncSchema = z.object({
   notificationUrl: z.string().trim().max(300).optional(),
   recurringUrl: z.string().trim().max(300).optional(),
   accountLinkingUrl: z.string().trim().max(300).optional(),
+});
+
+const midtransSyncOrdersSchema = z.object({
+  orderNumbers: z.array(z.string().trim().min(4).max(50)).max(50),
 });
 
 const midtransTransactionSchema = z.object({
@@ -370,6 +375,23 @@ async function startServer() {
       return res.status(result.status ?? 500).json({ error: result.error });
     }
     return res.json(result.data);
+  });
+
+  app.post('/api/midtrans/sync-orders', rateLimit('midtrans-sync-orders', 30, 60_000), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status ?? 401).json({ error: authCheck.error });
+    }
+    const parsed = midtransSyncOrdersSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Daftar nomor pesanan tidak valid.' });
+    }
+    const result = await fetchMidtransStatusesBatch(parsed.data.orderNumbers);
+    if (!result.ok) {
+      return res.status(result.status ?? 500).json({ error: result.error });
+    }
+    return res.json({ ok: true, results: result.results });
   });
 
   app.get('/api/midtrans/webhook', (_req, res) => {

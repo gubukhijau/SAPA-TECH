@@ -603,3 +603,60 @@ export async function fetchMidtransStatus(orderId) {
     },
   };
 }
+
+export async function fetchMidtransStatusesBatch(orderIds) {
+  const cfg = getMidtransConfig();
+  if (!cfg.serverKey) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Server Key Midtrans belum dikonfigurasi.',
+    };
+  }
+
+  const rawList = Array.isArray(orderIds) ? orderIds : [];
+  const uniqueIds = Array.from(
+    new Set(
+      rawList
+        .map((id) => String(id || '').trim())
+        .filter((id) => ORDER_ID_PATTERN.test(id)),
+    ),
+  ).slice(0, 50);
+
+  const results = {};
+  const concurrency = 5;
+
+  for (let i = 0; i < uniqueIds.length; i += concurrency) {
+    const chunk = uniqueIds.slice(i, i + concurrency);
+    const settled = await Promise.all(
+      chunk.map(async (orderId) => {
+        const res = await fetchMidtransStatus(orderId);
+        return { orderId, res };
+      }),
+    );
+
+    for (const { orderId, res } of settled) {
+      if (res.ok && res.data) {
+        results[orderId] = {
+          found: true,
+          ...res.data,
+        };
+      } else if (res.status === 404) {
+        results[orderId] = {
+          found: false,
+          isPaid: false,
+          transactionStatus: 'not_found',
+        };
+      } else {
+        results[orderId] = {
+          found: false,
+          isPaid: false,
+          error: res.error || 'Gagal memeriksa status Midtrans.',
+        };
+      }
+    }
+  }
+
+  return { ok: true, results };
+}
+

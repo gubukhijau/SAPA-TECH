@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   BookOpen,
+  CheckCircle2,
   CreditCard,
   Database,
   FileText,
@@ -12,6 +13,7 @@ import {
   Megaphone,
   Package,
   Plus,
+  RefreshCw,
   Settings,
   Trash2,
   UserCircle2,
@@ -119,6 +121,11 @@ export function AdminPage() {
 
   const [editingArticle, setEditingArticle] = useState<Article | null | 'new'>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null | 'new'>(null);
+  const [syncingOrders, setSyncingOrders] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
+  const syncInFlightRef = useRef(false);
+  const ordersRef = useRef<Order[]>([]);
+  ordersRef.current = orders;
 
   useEffect(() => {
     updatePageMeta({
@@ -172,7 +179,11 @@ export function AdminPage() {
             pcatSnap.value.docs.map((d) => d.data() as ProductCategory).sort((a, b) => a.sortOrder - b.sortOrder),
           );
         }
-        if (ordSnap.status === 'fulfilled') setOrders(ordSnap.value.docs.map((d) => d.data() as Order));
+        if (ordSnap.status === 'fulfilled') {
+          const loadedOrders = ordSnap.value.docs.map((d) => d.data() as Order);
+          setOrders(loadedOrders);
+          void syncMidtransOrders(loadedOrders, false);
+        }
         if (dlSnap.status === 'fulfilled') setDownloads(dlSnap.value.docs.map((d) => d.data() as DownloadRecord));
         if (usrSnap.status === 'fulfilled') setUsers(usrSnap.value.docs.map((d) => d.data() as UserProfile));
         if (pgSnap.status === 'fulfilled') setPages(pgSnap.value.docs.map((d) => d.data() as LegalPage));
@@ -236,6 +247,150 @@ export function AdminPage() {
     }
   }, [user, isAdmin, isAuthor, showToast]);
 
+  const syncMidtransOrders = useCallback(
+    async (targetOrders: Order[], manual = false) => {
+      if (!isAdmin || !user || syncInFlightRef.current) return;
+      const pendingMidtrans = targetOrders.filter(
+        (ord) =>
+          ord.paymentMethod === 'midtrans' &&
+          ord.status !== 'paid' &&
+          ord.status !== 'rejected' &&
+          ord.status !== 'cancelled' &&
+          Boolean(ord.orderNumber),
+      );
+      if (pendingMidtrans.length === 0) {
+        if (manual) {
+          showToast('Tidak ada pesanan Midtrans yang menunggu verifikasi.', 'info');
+        }
+        return;
+      }
+
+      syncInFlightRef.current = true;
+      setSyncingOrders(true);
+      try {
+        const idToken = await auth.currentUser?.getIdToken();
+        if (!idToken) return;
+
+        const resp = await fetch('/api/midtrans/sync-orders', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            orderNumbers: pendingMidtrans.slice(0, 50).map((o) => o.orderNumber),
+          }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.results) {
+          if (manual) {
+            showToast(data?.error || 'Gagal menyinkronkan status Midtrans.', 'error');
+          }
+          return;
+        }
+
+        const results = data.results as Record<
+          string,
+          {
+            found?: boolean;
+            isPaid?: boolean;
+            transactionStatus?: string;
+            grossAmount?: number;
+          }
+        >;
+
+        let paidUpdated = 0;
+        let failedUpdated = 0;
+        const patches = new Map<string, Partial<Order>>();
+
+        for (const ord of pendingMidtrans) {
+          const st = results[ord.orderNumber];
+          if (!st?.found) continue;
+          const txStatus = String(st.transactionStatus || '').toLowerCase();
+          const grossAmount = Number(st.grossAmount || 0);
+
+          if (st.isPaid && grossAmount >= ord.amount) {
+            await updateDoc(doc(db, 'orders', ord.id), {
+              status: 'paid',
+              midtransTransactionStatus: txStatus || 'settlement',
+              adminNote: 'Otomatis terverifikasi Lunas oleh Midtrans.',
+              updatedAt: serverTimestamp(),
+            });
+            patches.set(ord.id, {
+              status: 'paid',
+              midtransTransactionStatus: txStatus || 'settlement',
+              adminNote: 'Otomatis terverifikasi Lunas oleh Midtrans.',
+            });
+            paidUpdated += 1;
+          } else if (txStatus === 'expire' || txStatus === 'cancel') {
+            await updateDoc(doc(db, 'orders', ord.id), {
+              status: 'cancelled',
+              midtransTransactionStatus: txStatus,
+              adminNote: `Otomatis diperbarui dari Midtrans (${txStatus}).`,
+              updatedAt: serverTimestamp(),
+            });
+            patches.set(ord.id, {
+              status: 'cancelled',
+              midtransTransactionStatus: txStatus,
+              adminNote: `Otomatis diperbarui dari Midtrans (${txStatus}).`,
+            });
+            failedUpdated += 1;
+          } else if (txStatus === 'deny') {
+            await updateDoc(doc(db, 'orders', ord.id), {
+              status: 'rejected',
+              midtransTransactionStatus: txStatus,
+              adminNote: 'Pembayaran ditolak oleh Midtrans.',
+              updatedAt: serverTimestamp(),
+            });
+            patches.set(ord.id, {
+              status: 'rejected',
+              midtransTransactionStatus: txStatus,
+              adminNote: 'Pembayaran ditolak oleh Midtrans.',
+            });
+            failedUpdated += 1;
+          }
+        }
+
+        if (patches.size > 0) {
+          setOrders((prev) =>
+            prev.map((ord) => (patches.has(ord.id) ? { ...ord, ...patches.get(ord.id) } : ord)),
+          );
+        }
+
+        setLastSyncedAt(
+          new Date().toLocaleTimeString('id-ID', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        );
+
+        if (paidUpdated > 0) {
+          showToast(
+            `${paidUpdated} pesanan Midtrans otomatis berubah menjadi Lunas.`,
+            'success',
+          );
+        } else if (failedUpdated > 0) {
+          showToast(
+            `${failedUpdated} pesanan diperbarui sesuai status terbaru dari Midtrans.`,
+            'info',
+          );
+        } else if (manual) {
+          showToast('Semua pesanan Midtrans sudah sesuai dengan status terbaru.', 'info');
+        }
+      } catch (err) {
+        console.error('Midtrans auto-sync error:', err);
+        if (manual) {
+          showToast('Gagal memeriksa status terbaru dari Midtrans.', 'error');
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        setSyncingOrders(false);
+      }
+    },
+    [isAdmin, user, showToast],
+  );
+
   useEffect(() => {
     if (!authReady) return;
     if (!user) {
@@ -244,6 +399,17 @@ export function AdminPage() {
     }
     void loadAll();
   }, [authReady, user, navigate, loadAll]);
+
+  useEffect(() => {
+    if (!isAdmin || tab !== 'orders') return;
+    void syncMidtransOrders(ordersRef.current, false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncMidtransOrders(ordersRef.current, false);
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [isAdmin, tab, syncMidtransOrders]);
 
   const handleSeed = async () => {
     if (!user || !isAdmin) return;
@@ -765,81 +931,123 @@ export function AdminPage() {
             )}
 
             {tab === 'orders' && isAdmin && (
-              <div className="nb-panel bg-[#FFFDF8] overflow-x-auto">
-                <table className="w-full text-sm text-left border-collapse">
-                  <thead className="bg-[#27B0DF] border-b-2 border-[#14141A] text-xs font-extrabold text-[#14141A]">
-                    <tr>
-                      <th className="px-4 py-3">Pesanan</th>
-                      <th className="px-4 py-3">Pelanggan</th>
-                      <th className="px-4 py-3">Nominal</th>
-                      <th className="px-4 py-3">Bukti</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Verifikasi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#14141A]/20">
-                    {orders.length === 0 ? (
-                      <tr><td colSpan={6} className="px-4 py-8 text-center text-xs text-[#52525B]">Belum ada pesanan masuk.</td></tr>
-                    ) : (
-                      orders.map((ord) => (
-                        <tr key={ord.id} className="hover:bg-[#F5F0E6]/70">
-                          <td className="px-4 py-3 font-mono text-xs font-bold">{ord.orderNumber}</td>
-                          <td className="px-4 py-3">
-                            <p className="font-bold text-xs text-[#14141A]">{ord.customerName}</p>
-                            <p className="text-[11px] text-[#52525B]">{ord.productName}</p>
-                          </td>
-                          <td className="px-4 py-3 font-mono text-xs font-bold tabular-nums">{formatIDR(ord.amount)}</td>
-                          <td className="px-4 py-3 text-xs">
-                            {ord.paymentMethod === 'midtrans' ? (
-                              <span className="inline-block px-2 py-0.5 text-[10px] font-extrabold bg-[#A6EE9D] border border-[#14141A] rounded-md">
-                                Midtrans
+              <div className="space-y-4">
+                <div className="nb-panel bg-[#A6EE9D] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-[#14141A]">
+                    <p className="font-extrabold">Sinkronisasi Otomatis Midtrans Aktif</p>
+                    <p className="font-medium text-[#14141A]/85">
+                      Pesanan Midtrans yang sudah dibayar otomatis berubah menjadi <strong>Lunas</strong> tanpa perlu klik manual.
+                      {lastSyncedAt ? ` Terakhir dicek pukul ${lastSyncedAt}.` : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={syncingOrders}
+                    onClick={() => void syncMidtransOrders(orders, true)}
+                    className="nb-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold bg-[#FFFDF8] text-[#14141A] disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingOrders ? 'animate-spin' : ''}`} />
+                    {syncingOrders ? 'Menyinkronkan...' : 'Cek Sekarang'}
+                  </button>
+                </div>
+
+                <div className="nb-panel bg-[#FFFDF8] overflow-x-auto">
+                  <table className="w-full text-sm text-left border-collapse">
+                    <thead className="bg-[#27B0DF] border-b-2 border-[#14141A] text-xs font-extrabold text-[#14141A]">
+                      <tr>
+                        <th className="px-4 py-3">Pesanan</th>
+                        <th className="px-4 py-3">Pelanggan</th>
+                        <th className="px-4 py-3">Nominal</th>
+                        <th className="px-4 py-3">Bukti</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Verifikasi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#14141A]/20">
+                      {orders.length === 0 ? (
+                        <tr><td colSpan={6} className="px-4 py-8 text-center text-xs text-[#52525B]">Belum ada pesanan masuk.</td></tr>
+                      ) : (
+                        orders.map((ord) => (
+                          <tr key={ord.id} className="hover:bg-[#F5F0E6]/70">
+                            <td className="px-4 py-3 font-mono text-xs font-bold">{ord.orderNumber}</td>
+                            <td className="px-4 py-3">
+                              <p className="font-bold text-xs text-[#14141A]">{ord.customerName}</p>
+                              <p className="text-[11px] text-[#52525B]">{ord.productName}</p>
+                            </td>
+                            <td className="px-4 py-3 font-mono text-xs font-bold tabular-nums">{formatIDR(ord.amount)}</td>
+                            <td className="px-4 py-3 text-xs">
+                              {ord.paymentMethod === 'midtrans' ? (
+                                <span className="inline-block px-2 py-0.5 text-[10px] font-extrabold bg-[#A6EE9D] border border-[#14141A] rounded-md">
+                                  Midtrans
+                                </span>
+                              ) : ord.paymentProofUrl && isSafeUrl(ord.paymentProofUrl) ? (
+                                <a href={ord.paymentProofUrl} target="_blank" rel="noopener noreferrer" className="font-bold text-[#4356D6] underline">
+                                  Lihat bukti
+                                </a>
+                              ) : (
+                                <span className="text-[#52525B]">Belum ada</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase border border-[#14141A] rounded-md ${
+                                  ord.status === 'paid'
+                                    ? 'bg-[#A6EE9D] text-[#14141A]'
+                                    : ord.status === 'rejected' || ord.status === 'cancelled'
+                                      ? 'bg-[#F46024] text-white'
+                                      : 'bg-[#F7CE38] text-[#14141A]'
+                                }`}
+                              >
+                                {ord.status === 'paid'
+                                  ? 'Lunas'
+                                  : ord.status === 'payment_submitted'
+                                    ? 'Bukti Masuk'
+                                    : ord.status === 'awaiting_payment'
+                                      ? 'Menunggu Bayar'
+                                      : ord.status === 'rejected'
+                                        ? 'Ditolak'
+                                        : ord.status === 'cancelled'
+                                          ? 'Batal / Expired'
+                                          : ord.status.replace('_', ' ')}
                               </span>
-                            ) : ord.paymentProofUrl && isSafeUrl(ord.paymentProofUrl) ? (
-                              <a href={ord.paymentProofUrl} target="_blank" rel="noopener noreferrer" className="font-bold text-[#4356D6] underline">
-                                Lihat bukti
-                              </a>
-                            ) : (
-                              <span className="text-[#52525B]">Belum ada</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="inline-block px-2 py-0.5 text-[10px] font-bold uppercase border border-[#14141A] rounded-md bg-[#F7CE38]">
-                              {ord.status === 'paid'
-                                ? 'Lunas'
-                                : ord.status === 'payment_submitted'
-                                  ? 'Bukti Masuk'
-                                  : ord.status === 'awaiting_payment'
-                                    ? 'Menunggu Bayar'
-                                    : ord.status === 'rejected'
-                                      ? 'Ditolak'
-                                      : ord.status.replace('_', ' ')}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
-                            {ord.status !== 'paid' && (
-                              <button
-                                type="button"
-                                onClick={() => handleVerifyOrder(ord, 'paid')}
-                                className="px-2.5 py-1 text-xs font-bold bg-[#A6EE9D] border border-[#14141A] rounded-md"
-                              >
-                                Setujui Lunas
-                              </button>
-                            )}
-                            {ord.status !== 'rejected' && ord.status !== 'paid' && (
-                              <button
-                                type="button"
-                                onClick={() => handleVerifyOrder(ord, 'rejected')}
-                                className="px-2.5 py-1 text-xs font-bold bg-[#F46024] text-white border border-[#14141A] rounded-md"
-                              >
-                                Tolak
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                            </td>
+                            <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                              {ord.status === 'paid' ? (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-extrabold bg-[#A6EE9D] text-[#14141A] border border-[#14141A] rounded-md cursor-default"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Lunas
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleVerifyOrder(ord, 'paid')}
+                                    className="px-2.5 py-1 text-xs font-bold bg-[#A6EE9D] border border-[#14141A] rounded-md"
+                                  >
+                                    Setujui Lunas
+                                  </button>
+                                  {ord.status !== 'rejected' && ord.status !== 'cancelled' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleVerifyOrder(ord, 'rejected')}
+                                      className="px-2.5 py-1 text-xs font-bold bg-[#F46024] text-white border border-[#14141A] rounded-md"
+                                    >
+                                      Tolak
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 

@@ -326,8 +326,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'enabled', 'publisherId', 'adClientId', 'slotArticleTop',
           'slotArticleMiddle', 'slotArticleBottom', 'slotSidebar', 'slotHomepage',
-          'enableArticleTop', 'enableArticleMiddle', 'enableArticleBottom',
-          'enableSidebar', 'enableHomepage', 'adsTxtContent', 'createdAt', 'updatedAt'
+          'slotStore', 'enableArticleTop', 'enableArticleMiddle', 'enableArticleBottom',
+          'enableSidebar', 'enableHomepage', 'enableStore', 'adsTxtContent',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.enabled is bool
@@ -338,11 +339,13 @@ service cloud.firestore {
         && (!('slotArticleBottom' in data) || isOptString(data.slotArticleBottom, 3000))
         && (!('slotSidebar' in data) || isOptString(data.slotSidebar, 3000))
         && (!('slotHomepage' in data) || isOptString(data.slotHomepage, 3000))
+        && (!('slotStore' in data) || isOptString(data.slotStore, 3000))
         && (!('enableArticleTop' in data) || data.enableArticleTop is bool)
         && (!('enableArticleMiddle' in data) || data.enableArticleMiddle is bool)
         && (!('enableArticleBottom' in data) || data.enableArticleBottom is bool)
         && (!('enableSidebar' in data) || data.enableSidebar is bool)
         && (!('enableHomepage' in data) || data.enableHomepage is bool)
+        && (!('enableStore' in data) || data.enableStore is bool)
         && (!('adsTxtContent' in data) || isOptString(data.adsTxtContent, 2000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;

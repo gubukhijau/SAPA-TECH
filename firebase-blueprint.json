@@ -312,11 +312,13 @@
         "slotArticleBottom": { "type": "string", "maxLength": 3000 },
         "slotSidebar": { "type": "string", "maxLength": 3000 },
         "slotHomepage": { "type": "string", "maxLength": 3000 },
+        "slotStore": { "type": "string", "maxLength": 3000 },
         "enableArticleTop": { "type": "boolean" },
         "enableArticleMiddle": { "type": "boolean" },
         "enableArticleBottom": { "type": "boolean" },
         "enableSidebar": { "type": "boolean" },
         "enableHomepage": { "type": "boolean" },
+        "enableStore": { "type": "boolean" },
         "adsTxtContent": { "type": "string", "maxLength": 2000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

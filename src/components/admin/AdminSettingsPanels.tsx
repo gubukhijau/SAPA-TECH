@@ -29,16 +29,18 @@ const DEFAULT_ADS_SETTINGS: AdsSettings = {
   slotArticleBottom: '',
   slotSidebar: '',
   slotHomepage: '',
+  slotStore: '',
   enableArticleTop: false,
   enableArticleMiddle: false,
   enableArticleBottom: false,
   enableSidebar: false,
   enableHomepage: false,
+  enableStore: false,
   adsTxtContent: '# Atur ID publisher Google AdSense terverifikasi Anda di sini.',
 };
 
 const ADS_PLACEMENTS: {
-  key: 'ArticleTop' | 'ArticleMiddle' | 'ArticleBottom' | 'Sidebar' | 'Homepage';
+  key: 'ArticleTop' | 'ArticleMiddle' | 'ArticleBottom' | 'Sidebar' | 'Homepage' | 'Store';
   label: string;
 }[] = [
   { key: 'ArticleTop', label: 'Atas Artikel' },
@@ -46,6 +48,7 @@ const ADS_PLACEMENTS: {
   { key: 'ArticleBottom', label: 'Bawah Artikel' },
   { key: 'Sidebar', label: 'Sidebar' },
   { key: 'Homepage', label: 'Beranda' },
+  { key: 'Store', label: 'Toko Digital (/store)' },
 ];
 
 function normalizeAdsSettings(raw?: Partial<AdsSettings> | null): AdsSettings {
@@ -59,11 +62,13 @@ function normalizeAdsSettings(raw?: Partial<AdsSettings> | null): AdsSettings {
     slotArticleBottom: typeof raw?.slotArticleBottom === 'string' ? raw.slotArticleBottom : '',
     slotSidebar: typeof raw?.slotSidebar === 'string' ? raw.slotSidebar : '',
     slotHomepage: typeof raw?.slotHomepage === 'string' ? raw.slotHomepage : '',
+    slotStore: typeof raw?.slotStore === 'string' ? raw.slotStore : '',
     enableArticleTop: Boolean(raw?.enableArticleTop),
     enableArticleMiddle: Boolean(raw?.enableArticleMiddle),
     enableArticleBottom: Boolean(raw?.enableArticleBottom),
     enableSidebar: Boolean(raw?.enableSidebar),
     enableHomepage: Boolean(raw?.enableHomepage),
+    enableStore: Boolean(raw?.enableStore),
     adsTxtContent:
       typeof raw?.adsTxtContent === 'string'
         ? raw.adsTxtContent
@@ -351,11 +356,13 @@ export function AdsSettingsPanel({
         slotArticleBottom: (form.slotArticleBottom || '').trim().slice(0, 80),
         slotSidebar: (form.slotSidebar || '').trim().slice(0, 80),
         slotHomepage: (form.slotHomepage || '').trim().slice(0, 80),
+        slotStore: (form.slotStore || '').trim().slice(0, 80),
         enableArticleTop: Boolean(form.enableArticleTop),
         enableArticleMiddle: Boolean(form.enableArticleMiddle),
         enableArticleBottom: Boolean(form.enableArticleBottom),
         enableSidebar: Boolean(form.enableSidebar),
         enableHomepage: Boolean(form.enableHomepage),
+        enableStore: Boolean(form.enableStore),
         adsTxtContent: adsTxt,
       };
 

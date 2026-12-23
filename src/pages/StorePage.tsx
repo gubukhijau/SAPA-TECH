@@ -7,6 +7,7 @@ import { DEFAULT_PRODUCT_CATEGORIES } from '../lib/seedData';
 import { ASSETS, formatIDR, getEffectivePrice, updatePageMeta } from '../lib/utils';
 import type { Product, ProductCategory } from '../types/models';
 import { SafeImage } from '../components/SafeImage';
+import { AdSlot } from '../components/AdSlot';
 
 export function StorePage({ mode = 'all' }: { mode?: 'all' | 'free' }) {
   const [products, setProducts] = useState<Product[]>([]);
@@ -129,6 +130,8 @@ export function StorePage({ mode = 'all' }: { mode?: 'all' | 'free' }) {
             </div>
           </div>
         </header>
+
+        {mode === 'all' && <AdSlot placement="store" />}
 
         {loading ? (
           <div className="article-grid">

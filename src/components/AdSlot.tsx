@@ -5,7 +5,7 @@ import { extractAdClientId, parseAdSenseHtml, type ParsedAdUnit } from '../lib/a
 import type { AdsSettings } from '../types/models';
 import { FlowerOrange, SparkleYellow } from './NeoDecorations';
 
-type AdPlacement = 'articleTop' | 'articleMiddle' | 'articleBottom' | 'sidebar' | 'homepage';
+type AdPlacement = 'articleTop' | 'articleMiddle' | 'articleBottom' | 'sidebar' | 'homepage' | 'store';
 
 interface AdSlotProps {
   placement: AdPlacement;
@@ -66,6 +66,14 @@ const PLACEMENT_META: Record<
     surfaceClass: 'nb-panel',
     spacingClass: '',
   },
+  store: {
+    label: 'Toko Digital',
+    headerBg: 'bg-[#A6EE9D]',
+    headerText: 'text-[#14141A]',
+    frameBg: 'bg-[#FFFDF8]',
+    surfaceClass: 'nb-panel',
+    spacingClass: 'mb-8',
+  },
 };
 
 function ensureAdSenseScript(clientId: string) {
@@ -109,6 +117,7 @@ export function AdSlot({ placement }: AdSlotProps) {
     articleBottom: settings?.enableArticleBottom,
     sidebar: settings?.enableSidebar,
     homepage: settings?.enableHomepage,
+    store: settings?.enableStore,
   };
 
   const slotMap: Record<AdPlacement, string | undefined> = {
@@ -117,12 +126,13 @@ export function AdSlot({ placement }: AdSlotProps) {
     articleBottom: settings?.slotArticleBottom,
     sidebar: settings?.slotSidebar,
     homepage: settings?.slotHomepage,
+    store: settings?.slotStore,
   };
 
   const parsed = useMemo(
     () => parseAdSenseHtml(slotMap[placement], settings?.adClientId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [placement, settings?.adClientId, settings?.slotArticleTop, settings?.slotArticleMiddle, settings?.slotArticleBottom, settings?.slotSidebar, settings?.slotHomepage],
+    [placement, settings?.adClientId, settings?.slotArticleTop, settings?.slotArticleMiddle, settings?.slotArticleBottom, settings?.slotSidebar, settings?.slotHomepage, settings?.slotStore],
   );
 
   if (!settings || !settings.enabled || !enabledMap[placement]) {

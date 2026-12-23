@@ -239,11 +239,13 @@ export interface AdsSettings {
   slotArticleBottom?: string;
   slotSidebar?: string;
   slotHomepage?: string;
+  slotStore?: string;
   enableArticleTop?: boolean;
   enableArticleMiddle?: boolean;
   enableArticleBottom?: boolean;
   enableSidebar?: boolean;
   enableHomepage?: boolean;
+  enableStore?: boolean;
   adsTxtContent?: string;
   createdAt?: Timestamp | Date | string;
   updatedAt?: Timestamp | Date | string;

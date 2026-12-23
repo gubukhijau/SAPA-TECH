@@ -597,7 +597,7 @@ export function AccountPage() {
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold bg-[#F7CE38] text-[#14141A] border border-[#14141A] rounded-md hover:bg-[#A6EE9D] disabled:opacity-60"
                               >
                                 <CreditCard className="w-3.5 h-3.5" />
-                                {popupOrderId === ord.id ? 'Membuka...' : 'Popup Midtrans'}
+                                {popupOrderId === ord.id ? 'Membuka...' : 'Lanjut Pembayaran'}
                               </button>
                             )}
                           </td>

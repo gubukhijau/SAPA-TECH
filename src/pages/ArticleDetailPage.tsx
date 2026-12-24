@@ -14,7 +14,7 @@ import {
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { ASSETS, formatDate, updatePageMeta } from '../lib/utils';
+import { ASSETS, formatDate, normalizeCanonicalUrl, updatePageMeta } from '../lib/utils';
 import type { Article } from '../types/models';
 import { extractHeadings, RichTextRenderer } from '../components/RichTextRenderer';
 import { SafeImage } from '../components/SafeImage';
@@ -61,9 +61,10 @@ export function ArticleDetailPage() {
           updatePageMeta({
             title: found.seoTitle || `${found.title} | SAPA TECH`,
             description: found.metaDescription || found.excerpt,
-            canonical: found.canonicalUrl || `https://sapatech.cloud/tutorials/${found.slug}`,
+            canonical: normalizeCanonicalUrl(found.canonicalUrl, `/tutorials/${found.slug}`),
             ogType: 'article',
             ogImage: found.featuredImage,
+            robots: 'index, follow',
           });
 
           const relSnap = await getDocs(
@@ -80,6 +81,12 @@ export function ArticleDetailPage() {
               .filter((a) => a.id !== found?.id)
               .slice(0, 4),
           );
+        } else {
+          updatePageMeta({
+            title: 'Artikel Tidak Ditemukan | SAPA TECH',
+            description: 'Artikel atau tutorial yang Anda cari tidak tersedia.',
+            robots: 'noindex, nofollow',
+          });
         }
       } catch (err) {
         console.error('Error loading article:', err);

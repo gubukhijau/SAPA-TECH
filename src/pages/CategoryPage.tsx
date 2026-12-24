@@ -30,9 +30,8 @@ export function CategoryPage({ isSearch = false }: { isSearch?: boolean }) {
       description:
         activeCategory?.description ||
         'Jelajahi tutorial desain grafis terkurasi, alur kerja Photoshop, dan artikel teknologi kreatif di SAPA TECH.',
-      canonical: isSearch
-        ? 'https://sapatech.cloud/search'
-        : `https://sapatech.cloud/category/${slug || ''}`,
+      canonical: isSearch ? undefined : `https://sapatech.cloud/category/${slug || ''}`,
+      robots: isSearch ? 'noindex, follow' : 'index, follow',
     });
 
     async function load() {

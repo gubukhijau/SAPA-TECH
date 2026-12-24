@@ -74,6 +74,7 @@ export function ProductDetailPage() {
             title: `${found.name} | Toko SAPA TECH`,
             description: found.description.slice(0, 155),
             canonical: `https://sapatech.cloud/store/${found.slug}`,
+            robots: 'index, follow',
           });
 
           const relSnap = await getDocs(
@@ -85,6 +86,12 @@ export function ProductDetailPage() {
               .filter((p) => p.id !== found.id)
               .slice(0, 3),
           );
+        } else {
+          updatePageMeta({
+            title: 'Produk Tidak Ditemukan | SAPA TECH',
+            description: 'Produk digital yang Anda cari tidak tersedia.',
+            robots: 'noindex, nofollow',
+          });
         }
       } catch (err) {
         console.error('Product load error:', err);
@@ -399,6 +406,7 @@ export function ProductDetailPage() {
               ) : (
                 <Link
                   to={`/checkout/${product.slug}`}
+                  rel="nofollow"
                   className="nb-btn flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-extrabold bg-[#27B0DF] text-[#14141A]"
                 >
                   <ShoppingBag className="w-4 h-4" />

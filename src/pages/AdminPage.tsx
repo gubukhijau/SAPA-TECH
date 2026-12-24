@@ -131,6 +131,7 @@ export function AdminPage() {
     updatePageMeta({
       title: 'Dasbor Admin | SAPA TECH',
       description: 'Kelola artikel, produk digital, pesanan, kategori, halaman legal, AdSense, dan pengaturan SEO.',
+      robots: 'noindex, nofollow',
     });
   }, []);
 

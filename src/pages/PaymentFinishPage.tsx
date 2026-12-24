@@ -54,6 +54,7 @@ export function PaymentFinishPage() {
     updatePageMeta({
       title: 'Status Pembayaran | SAPA TECH',
       description: 'Halaman Finish Redirect pembayaran Midtrans Snap untuk memverifikasi status pesanan Anda.',
+      robots: 'noindex, nofollow',
     });
   }, []);
 

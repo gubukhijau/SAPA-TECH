@@ -107,7 +107,7 @@ export function Footer() {
             <ul className="space-y-2 text-xs sm:text-sm font-medium">
               <li><Link to="/resources" className="hover:underline">Resource Gratis</Link></li>
               <li><Link to="/store" className="hover:underline">Toko Digital</Link></li>
-              <li><Link to="/account" className="hover:underline">Pesanan &amp; Unduhan Saya</Link></li>
+              <li><Link to="/account" rel="nofollow" className="hover:underline">Pesanan &amp; Unduhan Saya</Link></li>
               <li><Link to="/sitemap" className="hover:underline">Peta Situs</Link></li>
               <li><a href="/sitemap.xml" className="hover:underline">XML Sitemap</a></li>
             </ul>

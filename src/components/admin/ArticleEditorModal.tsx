@@ -4,7 +4,7 @@ import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { calculateReadingTime, makeId, slugify } from '../../lib/utils';
+import { calculateReadingTime, makeId, normalizeCanonicalUrl, slugify } from '../../lib/utils';
 import type { Article, ArticleStatus, Category } from '../../types/models';
 import { RichTextRenderer } from '../RichTextRenderer';
 
@@ -98,7 +98,7 @@ export function ArticleEditorModal({ article, categories, onClose, onSaved }: Pr
         seoTitle: (seoTitle.trim() || `${title.trim()} | SAPA TECH`).slice(0, 200),
         metaDescription: (metaDescription.trim() || excerpt.trim()).slice(0, 360),
         focusKeyword: focusKeyword.trim().slice(0, 120),
-        canonicalUrl: (canonicalUrl.trim() || `https://sapatech.cloud/tutorials/${finalSlug}`).slice(0, 400),
+        canonicalUrl: normalizeCanonicalUrl(canonicalUrl, `/tutorials/${finalSlug}`).slice(0, 400),
         readingTime,
         scheduledFor: scheduledFor.trim().slice(0, 64),
         publishedAt:

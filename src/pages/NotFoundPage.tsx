@@ -52,6 +52,7 @@ export function NotFoundPage() {
     updatePageMeta({
       title: '404 – Halaman Tidak Ditemukan | SAPA TECH',
       description: 'Halaman yang Anda cari tidak ditemukan atau telah dipindahkan.',
+      robots: 'noindex, nofollow',
     });
   }, []);
 

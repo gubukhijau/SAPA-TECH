@@ -93,6 +93,7 @@ export function MidtransEndpointPage({ kind }: { kind: MidtransEndpointKind }) {
     updatePageMeta({
       title: `${meta.title} | SAPA TECH`,
       description: meta.description,
+      robots: 'noindex, nofollow',
     });
   }, [meta.title, meta.description]);
 

@@ -88,12 +88,39 @@ export function getEffectivePrice(regularPrice: number, salePrice?: number): num
   return regularPrice;
 }
 
+export const SITE_ORIGIN = 'https://sapatech.cloud';
+
+export function normalizeCanonicalUrl(raw?: string, fallbackPath?: string): string {
+  const cleanFallbackPath =
+    !fallbackPath || fallbackPath === '/' ? '/' : `/${fallbackPath.replace(/^\/+|\/+$/g, '')}`;
+  const fallback = `${SITE_ORIGIN}${cleanFallbackPath}`;
+  if (!raw || !raw.trim()) return fallback;
+  try {
+    const parsed = new URL(raw.trim(), SITE_ORIGIN);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return fallback;
+    const targetHost = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const siteHost = new URL(SITE_ORIGIN).hostname.toLowerCase().replace(/^www\./, '');
+    const cleanPath = parsed.pathname === '/' ? '/' : parsed.pathname.replace(/\/+$/, '');
+    if (targetHost === siteHost) {
+      return `${SITE_ORIGIN}${cleanPath}`;
+    }
+    parsed.protocol = 'https:';
+    parsed.search = '';
+    parsed.hash = '';
+    parsed.pathname = cleanPath;
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
+
 export function updatePageMeta(meta: {
   title: string;
   description?: string;
   canonical?: string;
   ogType?: string;
   ogImage?: string;
+  robots?: string;
 }) {
   document.title = meta.title;
   const setMeta = (selector: string, attr: string, value?: string) => {
@@ -119,17 +146,23 @@ export function updatePageMeta(meta: {
   setMeta('meta[property="og:type"]', 'content', meta.ogType || 'website');
   setMeta('meta[name="twitter:title"]', 'content', meta.title);
   setMeta('meta[name="twitter:description"]', 'content', meta.description);
+  setMeta('meta[name="robots"]', 'content', meta.robots || (meta.canonical ? 'index, follow' : 'noindex, nofollow'));
   if (meta.ogImage) {
     setMeta('meta[property="og:image"]', 'content', meta.ogImage);
   }
   if (meta.canonical) {
+    const normalized = normalizeCanonicalUrl(meta.canonical);
     let link = document.querySelector('link[rel="canonical"]');
     if (!link) {
       link = document.createElement('link');
       link.setAttribute('rel', 'canonical');
       document.head.appendChild(link);
     }
-    link.setAttribute('href', meta.canonical);
+    link.setAttribute('href', normalized);
+    setMeta('meta[property="og:url"]', 'content', normalized);
+  } else {
+    document.querySelector('link[rel="canonical"]')?.remove();
+    document.querySelector('meta[property="og:url"]')?.remove();
   }
 }
 

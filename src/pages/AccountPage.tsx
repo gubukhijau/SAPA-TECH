@@ -70,6 +70,7 @@ export function AccountPage() {
     updatePageMeta({
       title: 'Akun Saya | SAPA TECH',
       description: 'Kelola pesanan SAPA TECH, unduhan resmi, dan favorit yang tersimpan.',
+      robots: 'noindex, nofollow',
     });
   }, []);
 

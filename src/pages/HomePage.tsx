@@ -286,6 +286,7 @@ export function HomePage() {
                 <div className="pt-2">
                   <Link
                     to="/admin"
+                    rel="nofollow"
                     className="nb-btn inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold bg-[#FFFDF8] text-[#14141A]"
                   >
                     Buka CMS Admin

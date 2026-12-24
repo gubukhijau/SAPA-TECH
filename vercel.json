@@ -1,6 +1,10 @@
 {
+  "trailingSlash": false,
   "functions": {
     "api/ads-txt.js": {
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/sitemap.js": {
       "includeFiles": "firebase-applet-config.json"
     },
     "api/midtrans/*.js": {
@@ -11,6 +15,10 @@
     {
       "source": "/ads.txt",
       "destination": "/api/ads-txt"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
     },
     {
       "source": "/((?!api/|assets/|ads\\.txt|robots\\.txt|sitemap\\.xml|favicon\\.ico).*)",

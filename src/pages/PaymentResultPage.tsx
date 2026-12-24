@@ -72,6 +72,7 @@ export function PaymentResultPage({ mode }: { mode: 'success' | 'failed' }) {
       description: isSuccessMode
         ? 'Konfirmasi pembayaran berhasil melalui Midtrans Snap di SAPA TECH.'
         : 'Pembayaran belum berhasil atau dibatalkan. Silakan coba kembali melalui Midtrans Snap.',
+      robots: 'noindex, nofollow',
     });
   }, [isSuccessMode]);
 

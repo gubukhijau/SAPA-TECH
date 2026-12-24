@@ -86,11 +86,85 @@ async function loadLiveAdsTxt(): Promise<string> {
   return configuredAdsTxt;
 }
 
-// Dynamic sitemap slug registry (synced cleanly when articles/products are published)
-const sitemapSlugs = {
-  articles: [] as string[],
-  products: [] as string[],
-};
+// Dynamic sitemap loader with 5-minute TTL cache (synced with live Firestore content)
+let sitemapCache: { xml: string; expiresAt: number } | null = null;
+
+function readFirebaseAppletConfig(): { projectId?: string; firestoreDatabaseId?: string } | null {
+  try {
+    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (!fs.existsSync(configPath)) return null;
+    return JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function normalizeServerCanonical(raw: string | undefined, fallbackPath: string): string {
+  const cleanFallback = fallbackPath === '/' ? '/' : fallbackPath.replace(/\/+$/, '');
+  const fallback = `${SITE_URL}${cleanFallback}`;
+  if (!raw || typeof raw !== 'string') return fallback;
+  try {
+    const parsed = new URL(raw.trim(), SITE_URL);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return fallback;
+    const siteHost = new URL(SITE_URL).hostname.toLowerCase().replace(/^www\./, '');
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host !== siteHost) return fallback;
+    const cleanPath = parsed.pathname === '/' ? '/' : parsed.pathname.replace(/\/+$/, '');
+    return `${SITE_URL}${cleanPath}`;
+  } catch {
+    return fallback;
+  }
+}
+
+type FirestoreFields = Record<string, { stringValue?: string; timestampValue?: string }>;
+
+async function runFirestoreQuery(
+  collectionId: string,
+  fieldPath: string | null,
+  value: string | null,
+  limitCount = 200,
+): Promise<FirestoreFields[]> {
+  const fbConfig = readFirebaseAppletConfig();
+  if (!fbConfig?.projectId || !fbConfig?.firestoreDatabaseId) return [];
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    fbConfig.projectId,
+  )}/databases/${encodeURIComponent(fbConfig.firestoreDatabaseId)}/documents:runQuery`;
+
+  const body = {
+    structuredQuery: {
+      from: [{ collectionId }],
+      ...(fieldPath && value
+        ? {
+            where: {
+              fieldFilter: {
+                field: { fieldPath },
+                op: 'EQUAL',
+                value: { stringValue: value },
+              },
+            },
+          }
+        : {}),
+      limit: limitCount,
+    },
+  };
+
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) return [];
+  const rows = (await resp.json()) as Array<{ document?: { fields?: FirestoreFields } }>;
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => row?.document?.fields).filter((f): f is FirestoreFields => Boolean(f));
+}
+
+function toIsoDate(field: { stringValue?: string; timestampValue?: string } | undefined, fallback: string): string {
+  const val = field?.timestampValue || field?.stringValue;
+  if (!val) return fallback;
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed.toISOString().split('T')[0];
+}
 
 const coreRoutes = [
   { loc: '/', changefreq: 'daily', priority: '1.0' },
@@ -114,6 +188,60 @@ const coreRoutes = [
   { loc: '/license', changefreq: 'monthly', priority: '0.4' },
   { loc: '/sitemap', changefreq: 'weekly', priority: '0.5' },
 ];
+
+const STATIC_PUBLIC_PATHS = new Set(coreRoutes.map((r) => r.loc));
+
+function classifyRouteSeo(pathname: string): {
+  status: number;
+  robots: string;
+  canonical?: string;
+} {
+  const clean = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
+  if (
+    clean === '/admin' ||
+    clean.startsWith('/admin/') ||
+    clean === '/account' ||
+    clean.startsWith('/account/') ||
+    clean === '/login' ||
+    clean.startsWith('/checkout/') ||
+    clean === '/checkout' ||
+    clean.startsWith('/payment/')
+  ) {
+    return { status: 200, robots: 'noindex, nofollow' };
+  }
+  if (clean === '/search') {
+    return { status: 200, robots: 'noindex, follow' };
+  }
+  if (
+    STATIC_PUBLIC_PATHS.has(clean) ||
+    /^\/category\/[^/]+$/.test(clean) ||
+    /^\/tutorials\/[^/]+$/.test(clean) ||
+    /^\/store\/[^/]+$/.test(clean)
+  ) {
+    return {
+      status: 200,
+      robots: 'index, follow',
+      canonical: `${SITE_URL}${clean}`,
+    };
+  }
+  return { status: 404, robots: 'noindex, nofollow' };
+}
+
+function injectRouteSeoTags(html: string, pathname: string): string {
+  const seo = classifyRouteSeo(pathname);
+  let out = html
+    .replace(/\s*<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i, '')
+    .replace(/\s*<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, '')
+    .replace(/\s*<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, '');
+
+  const tags = [`    <meta name="robots" content="${seo.robots}" />`];
+  if (seo.canonical) {
+    const safeCanonical = escapeXml(seo.canonical);
+    tags.push(`    <meta property="og:url" content="${safeCanonical}" />`);
+    tags.push(`    <link rel="canonical" href="${safeCanonical}" />`);
+  }
+  return out.replace('</head>', `${tags.join('\n')}\n  </head>`);
+}
 
 function escapeXml(value: string): string {
   return value
@@ -206,15 +334,12 @@ async function startServer() {
     next();
   });
 
-  // SEO: robots.txt
+  // SEO: robots.txt (izinkan crawl agar Googlebot dapat membaca tag noindex pada halaman utilitas)
   app.get('/robots.txt', (_req, res) => {
     res.type('text/plain').send(
       [
         'User-agent: *',
         'Allow: /',
-        'Disallow: /admin',
-        'Disallow: /account',
-        'Disallow: /checkout',
         'Disallow: /api/',
         '',
         `Sitemap: ${SITE_URL}/sitemap.xml`,
@@ -239,39 +364,79 @@ async function startServer() {
     return res.type('text/plain; charset=utf-8').send(`${content}\n`);
   });
 
-  // SEO: sitemap.xml
-  app.get('/sitemap.xml', (_req, res) => {
-    const today = new Date().toISOString().split('T')[0];
-    const entries = [
-      ...coreRoutes.map(
-        (r) => `  <url>
-    <loc>${escapeXml(SITE_URL + r.loc)}</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>${r.changefreq}</changefreq>
-    <priority>${r.priority}</priority>
-  </url>`,
-      ),
-      ...sitemapSlugs.articles.map(
-        (slug) => `  <url>
-    <loc>${escapeXml(`${SITE_URL}/tutorials/${slug}`)}</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>`,
-      ),
-      ...sitemapSlugs.products.map(
-        (slug) => `  <url>
-    <loc>${escapeXml(`${SITE_URL}/store/${slug}`)}</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.7</priority>
-  </url>`,
-      ),
-    ];
+  // SEO: sitemap.xml (hanya URL kanonis, indeksabel, tanpa redirect)
+  app.get('/sitemap.xml', async (_req, res) => {
+    const now = Date.now();
+    if (sitemapCache && now < sitemapCache.expiresAt) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.type('application/xml').send(sitemapCache.xml);
+    }
 
-    res.type('application/xml').send(
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join('\n')}\n</urlset>`,
+    const today = new Date().toISOString().split('T')[0];
+    const urlMap = new Map<string, { lastmod: string; changefreq: string; priority: string }>();
+
+    for (const r of coreRoutes) {
+      urlMap.set(normalizeServerCanonical(r.loc, r.loc), {
+        lastmod: today,
+        changefreq: r.changefreq,
+        priority: r.priority,
+      });
+    }
+
+    try {
+      const [categories, articles, products] = await Promise.all([
+        runFirestoreQuery('categories', null, null, 50),
+        runFirestoreQuery('articles', 'status', 'published', 300),
+        runFirestoreQuery('products', 'status', 'active', 200),
+      ]);
+
+      for (const fields of categories) {
+        const slug = fields?.slug?.stringValue?.trim();
+        if (!slug) continue;
+        const loc = normalizeServerCanonical(`/category/${slug}`, `/category/${slug}`);
+        if (!urlMap.has(loc)) {
+          urlMap.set(loc, { lastmod: toIsoDate(fields.updatedAt, today), changefreq: 'weekly', priority: '0.8' });
+        }
+      }
+
+      for (const fields of articles) {
+        const slug = fields?.slug?.stringValue?.trim();
+        if (!slug) continue;
+        const loc = normalizeServerCanonical(fields?.canonicalUrl?.stringValue, `/tutorials/${slug}`);
+        urlMap.set(loc, {
+          lastmod: toIsoDate(fields.updatedAt || fields.publishedAt, today),
+          changefreq: 'weekly',
+          priority: '0.8',
+        });
+      }
+
+      for (const fields of products) {
+        const slug = fields?.slug?.stringValue?.trim();
+        if (!slug) continue;
+        const loc = normalizeServerCanonical(`/store/${slug}`, `/store/${slug}`);
+        urlMap.set(loc, {
+          lastmod: toIsoDate(fields.updatedAt, today),
+          changefreq: 'weekly',
+          priority: '0.7',
+        });
+      }
+    } catch {
+      // Tetap kembalikan daftar rute inti bila Firestore sementara gagal diakses
+    }
+
+    const entries = Array.from(urlMap.entries()).map(
+      ([loc, meta]) => `  <url>
+    <loc>${escapeXml(loc)}</loc>
+    <lastmod>${meta.lastmod}</lastmod>
+    <changefreq>${meta.changefreq}</changefreq>
+    <priority>${meta.priority}</priority>
+  </url>`,
     );
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join('\n')}\n</urlset>`;
+    sitemapCache = { xml, expiresAt: now + 5 * 60_000 };
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.type('application/xml').send(xml);
   });
 
   // Health endpoint
@@ -539,6 +704,22 @@ async function startServer() {
     });
   });
 
+  // Normalisasi trailing slash untuk rute HTML non-root agar tidak terjadi duplikasi URL
+  app.use((req, res, next) => {
+    if (
+      req.method === 'GET' &&
+      req.path.length > 1 &&
+      req.path.endsWith('/') &&
+      !req.path.startsWith('/api/') &&
+      !req.path.startsWith('/assets/')
+    ) {
+      const cleanPath = req.path.replace(/\/+$/, '');
+      const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+      return res.redirect(301, `${cleanPath}${qs}`);
+    }
+    return next();
+  });
+
   if (!IS_PROD) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -548,10 +729,13 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
       const indexFile = path.resolve(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
-        return res.sendFile(indexFile);
+        const template = fs.readFileSync(indexFile, 'utf8');
+        const seo = classifyRouteSeo(req.path);
+        const html = injectRouteSeoTags(template, req.path);
+        return res.status(seo.status).type('text/html; charset=utf-8').send(html);
       }
       return res.status(404).send('Build output not found. Run npm run build first.');
     });

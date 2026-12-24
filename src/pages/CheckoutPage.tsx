@@ -88,6 +88,7 @@ export function CheckoutPage() {
       title: 'Pembayaran Midtrans | Toko Digital SAPA TECH',
       description:
         'Selesaikan pembelian template digital Anda secara aman dan instan melalui Midtrans Snap.',
+      robots: 'noindex, nofollow',
     });
   }, []);
 

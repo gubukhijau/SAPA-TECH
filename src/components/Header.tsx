@@ -76,6 +76,7 @@ export function Header() {
           {user ? (
             <Link
               to={isAdmin || isAuthor ? '/admin' : '/account'}
+              rel="nofollow"
               className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-bold bg-[#27B0DF] text-[#14141A] border-2 border-[#14141A] rounded-lg shadow-[2px_2px_0_#14141A] hover:bg-[#1fa0cd] transition-colors whitespace-nowrap shrink-0"
             >
               <User className="w-3.5 h-3.5" />
@@ -84,6 +85,7 @@ export function Header() {
           ) : (
             <Link
               to="/login"
+              rel="nofollow"
               className="hidden sm:inline-flex items-center px-4 py-2 text-[13px] font-bold bg-[#27B0DF] text-[#14141A] border-2 border-[#14141A] rounded-lg shadow-[2px_2px_0_#14141A] hover:bg-[#1fa0cd] transition-colors whitespace-nowrap shrink-0"
             >
               Masuk
@@ -145,6 +147,7 @@ export function Header() {
             ))}
             <Link
               to={user ? (isAdmin || isAuthor ? '/admin' : '/account') : '/login'}
+              rel="nofollow"
               onClick={() => setMobileOpen(false)}
               className="col-span-2 mt-1 text-center py-2.5 text-sm font-bold bg-[#27B0DF] text-[#14141A] border-2 border-[#14141A] rounded-lg shadow-[2px_2px_0_#14141A]"
             >

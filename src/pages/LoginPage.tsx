@@ -31,6 +31,7 @@ export function LoginPage() {
     updatePageMeta({
       title: 'Masuk | SAPA TECH',
       description: 'Masuk ke SAPA TECH untuk mengelola pesanan, mengunduh template yang dibeli, menyimpan favorit, atau mengakses studio editorial.',
+      robots: 'noindex, nofollow',
     });
   }, []);
 
